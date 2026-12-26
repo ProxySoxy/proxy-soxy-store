@@ -4,7 +4,7 @@
 
 Use your own interface, account system and checkout. Your backend calls the Store API on your server. It quotes retail prices, tracks each order and supplies credentials after fulfilment. The worker buys the service from your Proxy Soxy RUB account after your backend records a verified payment.
 
-This guide covers static proxies with HTTP and SOCKS5, optional UDP, renewals and UDP extensions. Check availability in the live catalog.
+This guide covers static proxies with HTTP and SOCKS5, optional UDP, renewals and UDP extensions. If your key has rotating plans, [enable them separately](#rotation).
 
 ## 1. Install the store service
 
@@ -13,7 +13,7 @@ Use a Russian [Proxy Soxy](https://t.me/ProxySoxyBot) account with a RUB balance
 On Linux, use an unprivileged user and Python 3.11 or newer. Install one instance per store.
 
 ```bash
-git clone --branch v2.0.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
+git clone --branch v2.1.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
 cd proxy-soxy-store
 python3 -m venv .venv
 . .venv/bin/activate
@@ -29,9 +29,10 @@ Configure both processes in your service manager. Keep secrets out of the reposi
 | `SOXY_PUBLIC_URL` | Store HTTPS origin without `/v1`, for example `https://proxy.example.org`. Required in both modes. |
 | `SOXY_DATABASE` | Persistent local path, for example `/var/lib/shop/store.sqlite3`. Both processes must use the same file. |
 | `SOXY_WIDGET` | Set to `0` for backend-only access. Leave enabled for the [embedded storefront](EMBED.md). |
+| `SOXY_ROTATION` | Set to `1` to accept new rotation orders. Off by default. |
 | `SOXY_CHECKOUT_ORIGINS` | Comma-separated HTTPS origins allowed to host payment pages. Leave empty for your own wallet. |
 
-Run `soxy-store check` to verify access to the upstream profile, balance and catalog. Start two supervised processes under the same configuration.
+Run `soxy-store check` to verify access to the upstream profile, balance and static catalog. Check rotation separately with `GET /v1/rotation/catalog`. Start two supervised processes under the same configuration.
 
 | Process | Command |
 | --- | --- |
@@ -44,7 +45,7 @@ Monitor `GET /v1/account`. After 30 seconds without a worker heartbeat the servi
 
 ## 2. Try the catalog and an unpaid quote
 
-Run the examples from the project root. Provide only `SOXY_PUBLIC_URL` and `SOXY_STORE_TOKEN` to your application. If it runs in a separate Python environment, install the dependency-free SDK with `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.0.0'`.
+Run the examples from the project root. Provide only `SOXY_PUBLIC_URL` and `SOXY_STORE_TOKEN` to your application. If it runs in a separate Python environment, install the dependency-free SDK with `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.1.0'`.
 
 | Example | Read-only command |
 | --- | --- |
@@ -110,12 +111,14 @@ Use `Authorization: Bearer <merchant token>`, JSON objects for POST and a stable
 
 | Path under `/v1` | Action |
 | --- | --- |
-| `GET /account`, `GET /catalog` | Inspect the account and retail offers |
+| `GET /account`, `GET /catalog` | Inspect the account and static offers |
+| `GET /rotation/catalog` | List rotating plans and retail prices |
+| `POST /rotation/{id}/country` | Change the country on an active plan with a separate `Idempotency-Key` |
 | `POST /orders`, `GET /orders/{id}` | Create or inspect a quote |
 | `GET /orders` | Newest first, 50 per page. Filter by `buyer_id` or `state` and pass `next` as `after`. |
 | `POST /orders/{id}/checkout`, `POST /orders/{id}/settle` | Bind an invoice or record payment |
 | `POST /orders/{id}/cancel`, `POST /orders/{id}/recover` | Cancel after ruling out payment or reconcile the original operation |
-| `GET /proxies` | Fetch active credentials for one buyer |
+| `GET /proxies` | Read buyer access, remaining traffic or unlimited plan expiry |
 
 The SDK raises `APIError` with `status` and `code`. For 409 inspect the conflict, for 429 wait before retrying. On 5xx or transport failure verify the original result before any further action. Monitor `shop.orders(state="review")`, declined orders and long-running payments.
 
@@ -123,10 +126,31 @@ To test both examples against a temporary local store and simulated inventory, r
 
 ## Rotation
 
-Ordinary keys in release 2.0.0 support static proxies. This branch adds rotation for compatible suppliers. New rotation orders are disabled by default. Verify supplier support before setting `SOXY_ROTATION=1` on both the server and worker. Spending consent, merchant limits and purchase markup still apply. Use plans from `client.rotation_catalog()["items"]`. Select a country after delivery. The static country filter does not control the rotation pool.
+1. Set `SOXY_ROTATION=1` on both the API and worker. Restart both processes. Check spending permission and store limits separately.
+2. Read `shop.rotation_catalog()["items"]`. Display only returned plans. Each item includes a `package_id` and retail `price_minor` in RUB kopecks. The 1, 10 and 50 GB packages use `gb-1`, `gb-10` and `gb-50`. The 30-day unlimited plan uses `unlimited-30`. Hide new rotation purchases if the list is empty. Check configuration, key permissions and [limits](CUSTOMIZE.md).
+3. Let the buyer select one package. Save the UUID before sending the first request. Use the same `shop` client as above to create an unpaid order.
 
-Call `client.create_rotation(buyer, package_id, idempotency_key=saved_uuid)`. Persist the UUID before sending. Use the existing `settle`, `order` and `recover` flow. Never create a second order after a timeout.
+```python
+def rotation_quote(buyer_id, package_id, saved_uuid):
+    return shop.create_rotation(buyer_id, package_id, idempotency_key=saved_uuid)
+```
 
-Look for `kind == "rotation"` in `client.proxies(buyer)["items"]`. Refresh later if `status == "unavailable"`. Quotas are in bytes. Check expiry for unlimited plans. When `editable` is true use `client.set_country(buyer, row["id"], row["country"], choice, idempotency_key=change_uuid)`. Pick from `countries` or use `None` for automatic selection. Read the current setting after a conflict. Keep credentials private.
+For HTTP, send `POST /v1/orders` with an `Idempotency-Key` and `{"buyer_id":"web_demo","kind":"rotation","package_id":"gb-1"}` if that plan is available. Display the order's final `amount_minor`. Follow the same payment verification, delivery and recovery steps. After a timeout, retry the original request with the same UUID.
 
-Before rollback disable new rotation sales and reconcile paid orders with a compatible worker. Keep compatible code for active rotation users and pending orders. Version 2.0.0 cannot service them.
+**Missing a plan?** The rotation catalog hides packages with wholesale cost above any of the three caps. For example, the default `SOXY_ORDER_LIMIT=100000` kopecks hides plans that cost over 1,000 ₽ wholesale. Daily buyer and store caps also apply. Creating an order rechecks available funds and current obligations.
+
+### Country selection
+
+After delivery, look in `shop.proxies(buyer_id)["items"]` for `kind == "rotation"` and the `id` from the order's `proxy_ids`. If `status == "unavailable"`, refresh later. Show `remaining_bytes` for metered plans or `expires_at` in Unix seconds for unlimited plans. Active plans include `http` and `socks5` credentials.
+
+For buyers with both product types, `GET /v1/proxies` can return a partial result. If `"static_unavailable": true`, display the available rotating plans, indicate that static details are temporarily unavailable and refresh later. Keep existing delivery records.
+
+If both `active` and `editable` are true, offer the countries in `countries` and automatic selection. Save the previous country and a new UUID for this change before the first attempt.
+
+```python
+def change_country(buyer_id, row, choice, change_uuid):
+    return shop.set_country(buyer_id, row["id"], row["country"], choice,
+                            idempotency_key=change_uuid)
+```
+
+For `POST /v1/rotation/{id}/country`, send `buyer_id`, the current `expected_country` and the desired `country`. Automatic selection uses JSON `null` or Python `None`. Refresh the access record on conflict. Static renewals and UDP do not apply to rotating plans.

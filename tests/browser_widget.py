@@ -199,6 +199,83 @@ class Widget(unittest.TestCase):
         self.assertTrue(path.startswith("/v1/orders/"))
         return route.fulfill(json=self.orders[path.split("/")[-1]])
 
+    def test_empty_rotation_and_static_retry_then_mixed_access(self):
+        self.brand = {"rotation": True}
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        offers = []
+        self.page.route(STORE + "/v1/catalog", lambda route: route.fulfill(json={"items": []}))
+        self.page.route(STORE + "/v1/rotation/catalog", lambda route: route.fulfill(json={"items": offers}))
+        self.page.goto(self.url)
+        expect(self.page.get_by_text("Сейчас нет доступных тарифов.")).to_be_visible()
+        offers.append({"kind": "rotation", "package_id": "gb-1", "price_minor": 1320})
+        self.page.get_by_role("button", name="Обновить", exact=True).click()
+        expect(self.page.get_by_role("button", name="1 ГБ")).to_be_visible()
+        expect(self.page.locator(".empty")).to_have_count(0)
+        item = {
+            "kind": "rotation", "package_id": "gb-1", "id": uuid.uuid4().hex, "active": True,
+            "country": None, "remaining_bytes": 2**30, "editable": False, "http": "example.invalid:3129",
+        }
+        mixed = {"static_unavailable": True, "items": [item]}
+        self.page.route(STORE + "/v1/proxies", lambda route: route.fulfill(json=mixed))
+        self.page.get_by_role("button", name="Мои прокси").click()
+        expect(self.page.locator(".proxy-card code")).to_have_text("example.invalid:3129")
+        expect(self.page.get_by_text("Не удалось получить данные статики.")).to_be_visible()
+        mixed.pop("static_unavailable")
+        self.page.locator(".cards").get_by_role("button", name="Обновить", exact=True).click()
+        expect(self.page.get_by_text("Не удалось получить данные статики.")).to_have_count(0)
+        expect(self.page.locator(".proxy-card code")).to_have_text("example.invalid:3129")
+
+    def test_rotation_picker_and_country(self):
+        self.brand = {"rotation": True}
+        offers = [
+            {"kind": "rotation", "package_id": plan, "price_minor": 5350}
+            for plan in ("gb-1", "gb-10", "gb-50", "unlimited-30")
+        ]
+        page = self.page
+        page.route(STORE + "/v1/rotation/catalog", lambda route: route.fulfill(json={"items": offers}))
+        for language, width in [("ru", 320), ("en", 1120)]:
+            with self.subTest(language=language):
+                self.language = language
+                page.goto("about:blank")
+                page.set_viewport_size({"width": width, "height": 780})
+                item = dict(kind="rotation", package_id="gb-10", active=True, editable=True,
+                            country=None, countries=["DE", "FR"], remaining_bytes=2**30,
+                            id=uuid.uuid4().hex, http="example.invalid:3129", socks5="example.invalid:1081")
+                self.proxies = [item]
+                changes = []
+
+                def change(route):
+                    req = route.request
+                    self.assertEqual(req.method, "POST")
+                    self.assertEqual(uuid.UUID(req.headers["idempotency-key"]).version, 4)
+                    changes.append(req.post_data_json)
+                    item["country"] = changes[-1]["country"]
+                    return route.fulfill(json={"country": item["country"]})
+
+                page.route(STORE + "/v1/rotation/" + item["id"] + "/country", change)
+                page.goto(self.url)
+                section = page.locator(".config").filter(has_text="Ротационные" if language == "ru" else "Rotating")
+                expect(section.get_by_role("button")).to_have_count(4)
+                section.get_by_role("button").nth(1).click()
+                expect(page.locator("dialog .total strong")).to_be_visible()
+                self.assertEqual(self.posts[-1][1], {"kind": "rotation", "package_id": "gb-10"})
+                page.locator("dialog").get_by_role("button", name="Закрыть" if language == "ru" else "Close").click()
+                page.get_by_role("button", name="Мои прокси" if language == "ru" else "My proxies").click()
+                card = page.locator(".proxy-card")
+                expect(card.locator("code")).to_have_text("example.invalid:3129")
+                card.get_by_text("SOCKS5", exact=True).click()
+                expect(card.locator("code")).to_have_text("example.invalid:1081")
+                expect(card).to_contain_text("Осталось" if language == "ru" else "Remaining")
+                for choice in ("DE", ""):
+                    old = item["country"]
+                    card.locator("select").select_option(choice)
+                    card.get_by_role("button", name="Сменить страну" if language == "ru" else "Change country").click()
+                    expect(card.get_by_role("button", name="Сменить страну" if language == "ru" else "Change country")).to_be_enabled()
+                    expect(card.locator("select")).to_have_value(choice)
+                    self.assertEqual(changes[-1], {"expected_country": old, "country": choice or None})
+                self.assertEqual(len(changes), 2)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def mount(self, split=False):
         self.page.set_viewport_size({"width": 1040, "height": 810})
         self.page.goto(HOST)

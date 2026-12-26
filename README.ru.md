@@ -1,6 +1,6 @@
 # Proxy Soxy Reseller
 
-**Русский** · [English](README.md) · [Скачать v2.0.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.0.0) · [MIT](LICENSE)
+**Русский** · [English](README.md) · [Скачать v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0) · [MIT](LICENSE)
 
 Запустите магазин прокси под своим брендом или добавьте продажи в работающий сервис. Покупатель платит вам. Оптовая стоимость списывается с подтверждённого баланса Proxy Soxy. Цены для покупателей назначаете вы.
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **Хочу запустить свой Telegram-магазин** | Готовый бот, размещённая витрина, 12 дизайнов, кабинет владельца, оплата и выдача | [Standalone](docs/STANDALONE.ru.md) · [client.zip](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/client.zip) |
 | **Хочу встроить продажи в свой проект** | Адаптивный виджет для сайта или бота. Ваша авторизация, пользователи, баланс и кассы | [Embed](docs/EMBED.ru.md) · [embed.zip](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/embed.zip) |
-| **Хочу использовать API и SDK** | Сервер заказов без витрины, REST для любого языка, Python SDK | [API и SDK](docs/API.ru.md) · [OpenAPI](soxy_store/openapi.yaml) · [Python](https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.0.0/proxy_soxy_embed-2.0.0-py3-none-any.whl) |
+| **Хочу использовать API и SDK** | Сервер заказов без витрины, REST для любого языка, Python SDK | [API и SDK](docs/API.ru.md) · [OpenAPI](soxy_store/openapi.yaml) · [Python](https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.1.0/proxy_soxy_embed-2.1.0-py3-none-any.whl) |
 
 <p align="center">
   <img src="docs/screens/catalog-ru.png" width="30%" alt="Покупка прокси с UDP">
@@ -46,7 +46,7 @@
 | Возможность | Standalone | Embed и API |
 | --- | --- | --- |
 | Статика HTTP и SOCKS5, продление, UDP | Да | Да |
-| Ротационные прокси | Да, по каталогу | По выбору магазина при поддержке поставщика |
+| Ротационные прокси | Да, по каталогу | [Включаются отдельно](docs/API.ru.md#ротация) при наличии тарифов |
 | Где работает витрина | На платформе Proxy Soxy | На вашем сервере или в вашем приложении |
 | Оплата | Доступные способы в кабинете | Ваш баланс или касса через серверный адаптер |
 | Собственный бот | Нужен | По желанию |

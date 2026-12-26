@@ -76,3 +76,43 @@ class Rotation(unittest.TestCase):
         self.assertEqual(self.store.rotation_country("first", item["id"], None, "US", uuid4().hex)["country"], "US")
         with self.assertRaises(StoreError):
             self.store.create("first", uuid4().hex, dict(kind="renew", proxy_ids=[item["id"]], days=7))
+
+    def test_only_listed_plans_can_be_quoted(self):
+        self.store.rotation = True
+        with self.assertRaisesRegex(StoreError, "product_unavailable"):
+            self.store.create("first", uuid4().hex, {"kind": "rotation", "package_id": "gb-50"})
+        self.up.rotation_catalog = list
+        with self.assertRaisesRegex(StoreError, "product_unavailable"):
+            self.store.create("first", uuid4().hex, self.selection)
+        self.assertFalse(hasattr(self.up, "ref"))
+        self.assertFalse(self.store.orders()["items"])
+
+    def test_mixed_portfolio_independent_reads(self):
+        from test_store import PRODUCT
+
+        def offline(*args):
+            raise UpstreamError()
+
+        self.store.rotation = True
+        order = self.store.create("first", uuid4().hex, self.selection)
+        oid = order["id"]
+        self.store.settle("first", oid, "rotation", 1320, "RUB")
+        self.assertEqual(self.store.recover("first", oid)["state"], "processing")
+        self.assertEqual(self.store.recover("first", oid)["state"], "issued")
+        self.store.rotation = False
+        static = self.store.create("first", uuid4().hex, PRODUCT)
+        self.store.settle("first", static["id"], "static", static["amount_minor"], "RUB")
+        issued = self.store.recover("first", static["id"])
+        self.assertEqual(issued["state"], "issued")
+        self.assertEqual(len(self.store.proxies("first")["items"]), 2)
+        original = self.up.proxies
+        self.up.proxies = offline
+        result = self.store.proxies("first")
+        self.assertIs(result["static_unavailable"], True)
+        self.assertEqual([x.get("kind") for x in result["items"]], ["rotation"])
+        self.up.proxies = original
+        self.up.rotation_portfolio = offline
+        result = self.store.proxies("first")
+        self.assertNotIn("static_unavailable", result)
+        self.assertEqual(result["items"][0]["id"], issued["proxy_ids"][0])
+        self.assertEqual(result["items"][1]["status"], "unavailable")

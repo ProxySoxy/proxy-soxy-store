@@ -484,7 +484,6 @@
     try {
       const result = await api('rotation/catalog');
       if (view !== id) return;
-      if (!result.items.length) { section.remove(); return; }
       for (const plan of result.items) {
         if (!['gb-1','gb-10','gb-50','unlimited-30'].includes(plan.package_id) || !positive(plan.price_minor)) continue;
         const feedback=box('');
@@ -492,23 +491,26 @@
           requestOrder({kind:'rotation',package_id:plan.package_id},next,feedback),'soft');
         section.append(next,feedback);
       }
+      if (!section.querySelector('button')) { section.remove(); return false; }
     } catch (e) {
       if (view===id) section.append(problem(e,()=>navigate('catalog')));
     }
+    return true;
   }
   async function loadCatalog(main,id) {
+    let rotating;
     if (profile.rotation === true) {
       main.replaceChildren();
       const area = box('');
       main.append(area);
-      void rotationPlans(main,id);
+      rotating = rotationPlans(main,id);
       main = area;
     }
     let items;
     try { items = await getCatalog(); }
     catch (error) { main.replaceChildren(problem(error,()=>navigate('catalog'))); return; }
     if (view !== id) return;
-    if (profile.rotation && !items.length) { main.remove(); return; }
+    if (!items.length && rotating && await rotating) { main.remove(); return; }
     const heading = box('row heading',el('h1','',t('Статические прокси','Static proxies')),
       span('HTTP + SOCKS5','protocols'));
     main.replaceChildren(heading,...(items.length ? [rent(items)] :
@@ -702,9 +704,14 @@
     return card;
   }
   async function loadProxies(main,id) {
-    const {items} = await api('proxies');
+    const {items,static_unavailable} = await api('proxies');
     if (id!==view) return;
-    main.replaceChildren(pageTitle('proxies'),box('cards',...rows(items.map(proxyCard),
+    const cards = items.map(proxyCard);
+    if (static_unavailable) {
+      cards.push(box('panel',span(t('Не удалось получить данные статики.','Static proxy details are unavailable.')),
+        button(t('Обновить','Refresh'),()=>navigate('proxies'),'secondary')));
+    }
+    main.replaceChildren(pageTitle('proxies'),box('cards',...rows(cards,
       t('Здесь появятся выданные прокси.', 'Your proxies will appear here.'))));
   }
   function tabTitle(tab) {

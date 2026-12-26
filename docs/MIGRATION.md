@@ -2,17 +2,17 @@
 
 [Русский](MIGRATION.ru.md) · [Overview](../README.md)
 
-[Proxy Soxy Reseller](https://github.com/ProxySoxy/proxy-soxy-store) retains the Telegram entry point, HTTP `/v1`, `from soxy_store import Client`, the `soxy-store` command and the `proxy-soxy-embed` distribution name. Version 2.0.0 speaks the original API protocol.
+[Proxy Soxy Reseller](https://github.com/ProxySoxy/proxy-soxy-store) retains the Telegram entry point, HTTP `/v1`, `from soxy_store import Client`, the `soxy-store` command and the `proxy-soxy-embed` distribution name. Version 2.1.0 speaks the original API protocol.
 
-## Upgrade a Telegram shop from 1.x
+## Upgrade a Telegram shop from 1.x or 2.0.0
 
-1. Keep the old directory and archive. Prepare the new [client.zip and SHA256SUMS](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.0.0) in a separate directory. SHA256SUMS still covers just the client. Verify with `sha256sum -c SHA256SUMS`, extract and install dependencies per the [guide](STANDALONE.md).
+1. Keep the old directory and archive. Prepare the new [client.zip and SHA256SUMS](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0) in a separate directory. SHA256SUMS still covers just the client. Verify with `sha256sum -c SHA256SUMS`, extract and install dependencies per the [guide](STANDALONE.md).
 2. Stop the old process. Back up `.reseller/`, `.env` and panel settings privately. Retain the same profile, file permissions, owner and token for the new installation. Run one instance per bot. Keep its saved registration.
 3. Start `python main.py`. Check `/start`, store, dashboard, order history and `/update`. For rollback use the old code with the **current** profile. Restoring stale offsets may cause Telegram events to be handled again.
 
 The archive layout and signed update checks remain intact. This public build uses manual installation. Never add an untrusted root key to enable updates.
 
-## Move from proxy-soxy-embed 1.0.0
+## Move from proxy-soxy-embed 1.0.0 or store service 2.0.0
 
 1. Preserve the old directory, environment and credentials. Download the new release from the main repository into a fresh directory. Leave both repositories' history intact. Embed runs independently of the Telegram client.
 2. Pause new invoices. Allow pending payments to finish. Keep the gateway's receipt queue and unresolved payments. Arrange durable callback redelivery during the maintenance window.
@@ -20,7 +20,9 @@ The archive layout and signed update checks remain intact. This public build use
 4. Install `python -m pip install '.[server]'` in the new environment. Use `SOXY_WIDGET=1` for customer links. With `SOXY_WIDGET=0` only the server API remains accessible, and past orders persist.
 5. Run `soxy-store check`. Start `soxy-store worker` and `soxy-store serve` as separate processes. Check `worker_ready` in the SDK, read a known order, verify delivery and review the queue before reopening payments.
 
-To roll back, stop both processes and run the previous environment with the current ledger. Review prices and branding before resuming checkout. Reconcile all later transactions before restoring any stale backup. Keep Docker volumes intact during upgrades. Never run `docker compose down -v` on a live installation.
+**Rotation in Embed and API.** Upgrade the API, worker and SDK to 2.1.0. New rotation orders default to off. [Enable them separately](API.md#rotation) if your key has eligible plans. To stop new rotation orders, set `SOXY_ROTATION=0` on both processes and restart them. Keep a compatible worker for paid orders and a compatible API for existing access. Embed and API versions 1.0.0 and 2.0.0 cannot service rotating plans.
+
+If all orders are compatible with the previous version, stop both processes to roll back and run the previous environment with the current ledger. Review prices and branding before resuming checkout. Reconcile all later transactions before restoring any stale backup. Keep Docker volumes intact during upgrades. Never run `docker compose down -v` on a live installation.
 
 ## Verify the source
 

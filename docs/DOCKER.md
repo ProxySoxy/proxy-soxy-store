@@ -2,7 +2,7 @@
 
 [Русский](DOCKER.ru.md) · [Store setup](../README.md)
 
-Use the full v2.0.0 source directory with Docker Engine and Compose v2 on Linux. Run the commands from the directory containing `compose.yaml`. Choose the mode that matches your business.
+Use the full v2.1.0 source directory with Docker Engine and Compose v2 on Linux. Run the commands from the directory containing `compose.yaml`. Choose the mode that matches your business.
 
 | Use case | Compose profile | Persistent local volume |
 | --- | --- | --- |
@@ -48,10 +48,12 @@ SOXY_API_KEY=
 SOXY_PUBLIC_URL=https://store.example.com
 SOXY_TITLE=Northline Proxy
 SOXY_WIDGET=1
+SOXY_ROTATION=0
 SOXY_EMBED_ORIGINS=https://www.example.com
 SOXY_CHECKOUT_ORIGINS=https://pay.example.com
 ```
 
+- To sell rotating proxies, set `SOXY_ROTATION=1` in the same file. Recreate both `api` and `worker` as shown below and check the [available plans](API.md#rotation). During [rollback](MIGRATION.md) retain a compatible version for existing orders.
 - Use a dedicated HTTPS origin for `SOXY_PUBLIC_URL`. Configure your trusted reverse proxy on the same host to forward requests to `http://127.0.0.1:8765`, preserving paths and the `Authorization` and `Idempotency-Key` headers. Keep port 8765 private. Exclude credentials, session links, query strings and bodies from logs.
 - Allow only exact trusted HTTPS origins, separated by commas, without paths or trailing slashes. Leave unused origin lists empty. For a server integration without the widget set `SOXY_WIDGET=0`.
 - Check your settings before launch. The default markups are 2,000 basis points (20%). Spending limits are in kopecks, with defaults of 100,000 per order, 300,000 per buyer per day and 1,000,000 per store per day. Override them through the corresponding `SOXY_MARKUP_*` and `SOXY_*_LIMIT` variables in [compose.yaml](../compose.yaml).

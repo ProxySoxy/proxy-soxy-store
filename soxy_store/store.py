@@ -463,7 +463,11 @@ class Store:
                 409,
             )
         if selection["kind"] == "rotation":
-            check(self.rotation, "product_unavailable", 409)
+            check(
+                any(item["package_id"] == target["package_id"] for item in self.rotation_catalog()["items"]),
+                "product_unavailable",
+                409,
+            )
             quote = self.provider.rotation_quote(target["package_id"], ref)
         else:
             quote = self.provider.quote(target, ref)
@@ -717,9 +721,20 @@ class Store:
         self.bind()
         self.throttle(buyer, "access", 12)
         static = {k: v for k, v in assets.items() if not k.startswith("ord-")}
-        items = [dict(row, id=static[row["id"]]) for row in self.provider.proxies(ref)
-                 if row["id"] in static] if static else []
-        if len(assets) != len(static):
+        has_rotation = len(static) < len(assets)
+        items = []
+        result = {"items": items}
+        if static:
+            try:
+                rows = self.provider.proxies(ref)
+            except UpstreamError:
+                if not has_rotation:
+                    raise
+                # A failed static read must not conceal independently verified rotation accesses.
+                result["static_unavailable"] = True
+            else:
+                items.extend(dict(row, id=static[row["id"]]) for row in rows if row["id"] in static)
+        if has_rotation:
             with self.transaction(False) as db:
                 rows = db.execute("""SELECT a.id,a.remote,o.operation,o.selection FROM assets a
                   JOIN orders o ON o.id=a.sale AND o.buyer=a.buyer WHERE a.buyer=? AND o.state='issued'
@@ -732,7 +747,7 @@ class Store:
             for item, remote, _, _ in rows:
                 row = portfolio.get(remote, dict(kind="rotation", status="unavailable"))
                 items.append(dict(row, id=item))
-        return {"items": items}
+        return result
 
     def rotation_country(self, buyer, asset, expected, country, idem):
         check(string(buyer, BUYER) and string(asset, ID))

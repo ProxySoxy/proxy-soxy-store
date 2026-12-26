@@ -13,15 +13,18 @@
 | `SOXY_TITLE` | `Northline Proxy` | Name up to 80 characters |
 | `SOXY_ACCENT` | `#2676D8` | Widget accent. Quote it in environment files |
 | `SOXY_LOGO_URL` | `https://proxy.example.org/brand/logo.png` | PNG, WebP or JPEG. Serve the file on the same HTTPS origin |
-| `SOXY_COUNTRIES` | `RU,NL,DE` | Filter new purchases. Leave empty to show all available countries |
-| `SOXY_PRICES` | `{"RU/30":3500,"RU/30+udp":4900}` | Per-IP prices in kopecks, with a separate price for the UDP bundle |
-| `SOXY_MARKUP_PURCHASE` | `2000` | 20% markup on purchases including initial UDP |
+| `SOXY_ROTATION` | `1` | [Rotating plans](API.md#rotation) where available. Off by default |
+| `SOXY_COUNTRIES` | `RU,NL,DE` | Filter countries for new static purchases. Leave empty to show all countries |
+| `SOXY_PRICES` | `{"RU/30":3500,"RU/30+udp":4900}` | Per-IP prices for static proxies in kopecks, including a separate UDP bundle price |
+| `SOXY_MARKUP_PURCHASE` | `2000` | 20% markup on static proxies, UDP bundles and rotating plans |
 | `SOXY_MARKUP_RENEW` | `1500` | 15% markup on renewal |
 | `SOXY_MARKUP_UDP` | `1000` | 10% markup on adding or extending UDP |
 
 All markups default to 20%. An exact fixed price takes precedence. If only a base price is set, the bundle still uses the purchase markup. Totals round up to a kopeck. Below-cost orders are rejected. Show the final price returned by order creation before payment.
 
 Local wholesale limits in kopecks default to 100000 per order (`SOXY_ORDER_LIMIT`), 300000 per customer per day (`SOXY_BUYER_LIMIT`) and 1000000 per store per day (`SOXY_DAILY_LIMIT`). These account for open invoices, pending obligations and issued sales paid today in UTC. Coordinate other uses of the same upstream account separately. Keep each merchant's data isolated.
+
+The rotation catalog only lists plans within all three wholesale caps. With `SOXY_ORDER_LIMIT=100000`, plans costing more than 1,000 ₽ wholesale are hidden. Fixed prices by country and term apply only to static proxies.
 
 ## Extend the project
 

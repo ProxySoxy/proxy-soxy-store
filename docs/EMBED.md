@@ -1,6 +1,6 @@
 # Proxy Soxy Reseller · Embedded storefront
 
-[Русский](EMBED.ru.md) · [Project](../README.md) · [Store API](API.md) · [Pricing and branding](CUSTOMIZE.md) · [v2.0.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.0.0)
+[Русский](EMBED.ru.md) · [Project](../README.md) · [Store API](API.md) · [Pricing and branding](CUSTOMIZE.md) · [v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0)
 
 <img align="right" src="widget.png" width="270" alt="Storefront with country, rental period, quantity and UDP controls">
 
@@ -23,6 +23,7 @@ Follow **step 1** of the [Store API guide](API.md) for the Proxy Soxy key, insta
 | Setting | Example | When to set it |
 | --- | --- | --- |
 | `SOXY_WIDGET` | `1` | Enabled by default. Setting `0` disables the widget and buyer sessions. |
+| `SOXY_ROTATION` | `1` | Enable on both API and worker to sell eligible [rotating plans](API.md#rotation). Off by default. |
 | `SOXY_PUBLIC_URL` | `https://proxy.example.org` | HTTPS origin serving the widget and Store API |
 | `SOXY_TITLE` | `My Proxy Shop` | Name shown to customers |
 | `SOXY_EMBED_ORIGINS` | `https://shop.example.org` | Exact website origins, separated by commas. Omit for a direct Telegram launch. |
@@ -30,9 +31,13 @@ Follow **step 1** of the [Store API guide](API.md) for the Proxy Soxy key, insta
 
 Use origins without paths or trailing slashes. Check that the reverse proxy serves `/widget/`, `/widget/embed.js` and `/v1/` on the same origin. Allow the widget origin in the parent site's script and frame policies. Confirm that `shop.account()["worker_ready"]` is true before opening checkout.
 
+### Check rotating plans
+
+First request `GET /v1/rotation/catalog`. If it returns plans, open a fresh widget session. The catalog shows the available packages with retail prices. Buyers pay through your existing checkout or balance. After delivery they can see remaining traffic or unlimited plan expiry and change country where allowed. Rotation countries are independent of the static country filter. If some plans are missing, check the [spending caps](CUSTOMIZE.md).
+
 ## Add it to a website
 
-From the [v2.0.0 source](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.0.0/examples), copy the example modules you use into your application. Install the SDK in your application's virtual environment from the project root with `python -m pip install .`. The Flask example expects an existing login and a stable `session["user_id"]`.
+From the [v2.1.0 source](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.1.0/examples), copy the example modules you use into your application. Install the SDK in your application's virtual environment from the project root with `python -m pip install .`. The Flask example expects an existing login and a stable `session["user_id"]`.
 
 ```python
 import os
