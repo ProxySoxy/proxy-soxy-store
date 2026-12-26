@@ -65,14 +65,23 @@ Enter **only the bot token** at the hidden terminal prompt. For unattended start
 
 ### Connect your store
 
-**Starting the bot does not open sales.** Follow the dashboard checklist. You can close it and return later.
+Open **Manage store** and follow the launch checklist. Use the same Telegram account you used to claim the bot.
 
-1. **Verify the bot.** Choose **Request connection in chat**, then open the same bot. Within 150 seconds, check its username and tap **Send token** only if you initiated the request. Return and tap **Check connection**. This gives Proxy Soxy control of the bot for verification, payments, reconciliation and refunds.
-2. **Link Proxy Soxy.** In **Settings**, follow the connection prompt to [@ProxySoxyBot](https://t.me/ProxySoxyBot) with the same Telegram account. Check the store name, services and limits before approving. If asked for a purchase code, enter the fresh code only in your store dashboard. Permission to view prices does not authorize spending.
-3. **Choose products and prices.** Enable at least one plan under **Pricing**. A fixed price overrides the markup for that plan across rental periods. Check the result for each period. Under **Branding**, set your support link, store details and policies. Save and preview.
-4. **Set up payments.** Choose an available channel under **Payments**. For Stars, set your store rate in rubles per Star. If you only accept web payments, connect and verify that method first and set the Stars rate to zero. Check the customer total and your fees.
-5. **Authorize purchases.** Fund the linked account. Under **Settings → Sales and limits**, enter the support contact and three spending limits. Review the permissions in Proxy Soxy, select **Authorize purchases** and save.
-6. **Check the storefront.** Send `/start` and tap **Open store**. Review a plan and its price without submitting payment. After a sale the customer finds the order in **Orders** and access details in **My proxies**. Check **Sales** in your dashboard.
+1. **Verify the bot.** Choose **Request connection in chat**. Open your bot's private chat, check its username and tap **Send token** within 150 seconds only if you initiated the request. This gives Proxy Soxy control of the bot for verification, payments, reconciliation and refunds. Return to the dashboard and tap **Check connection**.
+2. **Create a request.** In your bot's dashboard, tap **Settings → Connect Proxy Soxy**. Then open [My stores in @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores) with the same Telegram account. Find your pending request and check the bot username and ID. If the request is missing, tap **Refresh status**.
+3. **Authorize purchases in Proxy Soxy.** Tick both boxes to allow the store to view the catalog and prices and to pay for purchases from your Proxy Soxy balance.
+   - Enter positive limits in rubles. Keep **per order ≤ per buyer per day ≤ per store per day**.
+   - For ruble payments through a provider, also tick **Accept verified RUB payments in addition to Telegram Stars**.
+   - **Automatic connection.** Tap **Confirm purchases** and return to your bot's dashboard. Tap **Check status** only if it hasn't updated automatically.
+   - **Connect by code.** If you prefer this option, choose **Get a manual connection code** instead of **Confirm purchases**. Tap **Copy code** before leaving. In your bot's dashboard, expand **Connect with a code**, paste the code and tap **Connect with code**. This option is only available while the request is pending. **The five-minute window starts when you create the request.** If it expires, tap **Start a new request**.
+
+4. **Choose products and prices.** Enable at least one plan under **Pricing**. A fixed price overrides the markup for that plan across rental periods. Check the result for each period. Under **Branding**, set your support link, store details and policies. Save and preview.
+5. **Set up payments.** Choose your methods under **Payments**.
+   - **Telegram Stars.** Under **Settings → Sales and limits**, set the rate in rubles per Star. Leave it at zero if you only accept provider payments.
+   - **Ruble payments.** Connect a provider, verify access and enable it. Tap **Add method**, enter your contracted limits and fees, and confirm the payment and receipt requirements. Under **Accept payments in**, select the permitted channels and save. Check that the provider has activated the method.
+   - **Sales channels.** Telegram customers see only methods available for that channel. For online sales, enable **Web store** and copy your store address from **Payments**. Customers get a one-time code in your Telegram bot under **Open store → Profile → Sign-in code**.
+6. **Confirm purchases in your store.** Fund the linked Proxy Soxy account. Under **Settings → Sales and limits**, enter your Telegram support link and three spending limits. For each limit, the lower of the store and Proxy Soxy values applies. Select **Authorize purchases** and save.
+7. **Check the storefront.** Send your bot `/start` and tap **Open store**. Review a plan and its price without submitting payment. After a sale the customer finds the order in **Orders** and access details in **My proxies**. Check **Sales** in your dashboard.
 
 ## Keeping the bot online
 
