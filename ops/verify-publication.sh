@@ -7,8 +7,11 @@ private=${3:-false}
 [[ "$private" == true || "$private" == false ]]
 url=$(git remote get-url "$remote")
 [[ "${url%.git}" == "https://github.com/$repo" ]]
+branch=${4:-main}
+[[ "$branch" == main || "$branch" == codex/signed-updates-220 ]]
+test "$(git branch --show-current)" = "$branch"
 head=$(git rev-parse HEAD)
-test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$head"
+test "$(git ls-remote "$remote" refs/heads/$branch | cut -f1)" = "$head"
 test "$(gh api "repos/$repo" --jq .private)" = "$private"
-test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "$head"
-echo "$repo main $head"
+test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha)" = "$head"
+echo "$repo $branch $head"

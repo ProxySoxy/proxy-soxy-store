@@ -13,7 +13,7 @@
 Используйте Linux, Python 3.11 или новее и отдельного пользователя без прав администратора. Для каждого магазина нужна своя установка.
 
 ```bash
-git clone --branch v2.1.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
+git clone --branch v2.2.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
 cd proxy-soxy-store
 python3 -m venv .venv
 . .venv/bin/activate
@@ -45,7 +45,7 @@ python -m pip install '.[server]'
 
 ## 2. Проверьте каталог и расчёт заказа
 
-Запускайте примеры из корня проекта. Вашему приложению нужны только `SOXY_PUBLIC_URL` и `SOXY_STORE_TOKEN`. Для установки SDK без дополнительных зависимостей в отдельном окружении выполните `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.1.0'`.
+Запускайте примеры из корня проекта. Вашему приложению нужны только `SOXY_PUBLIC_URL` и `SOXY_STORE_TOKEN`. Для установки SDK без дополнительных зависимостей в отдельном окружении выполните `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.2.0'`.
 
 | Пример | Команда только для чтения |
 | --- | --- |

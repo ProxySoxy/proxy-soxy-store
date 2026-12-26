@@ -1,5 +1,6 @@
 """Offline tests of the real owner worker. No network or persistent test keys."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,10 +17,18 @@ class Updates(unittest.TestCase):
         self.enterContext(patch.object(updates, "VERSION", "1.0.0"))
         self.enterContext(patch.object(release,"ROOT_KEY", PIN))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = root
+        original, archive = sign(version="1.0.0")
+        for name, body in release.unpack(release.verify(original), archive).items():
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(body)
+        with launcher.locked(root) as home:
+            self.home = home
         self.api = Mock()
         self.api.config.owner = 101
         state = Mock()
-        state.path = root / "state.json"
+        state.path = self.home / "state.json"
         state.data = dict(owner=101, store="a"*32, key="b"*64)
         self.bot = Bot(self.api,state)
         self.bot.shop = Shop("a"*32,True,True,"Market","")
@@ -160,8 +169,8 @@ class Updates(unittest.TestCase):
         self.assertFalse(self.bot.stop.is_set())
 
     def test_pause_between_archive_and_commit(self):
-        self.api.updates.side_effect = [dict(status="available",envelope=self.env),self.raw,
-                                        dict(status="paused",envelope=self.env)]
+        self.api.updates.side_effect = [dict(status="available",envelope=self.env),self.raw,{"ok":True},
+                                        dict(status="paused",envelope=self.env), {"ok":True}]
         with patch.object(launcher,"stage") as stage:
             self.ctrl.install("1.0.1")
             stage.assert_not_called()
@@ -173,3 +182,103 @@ class Updates(unittest.TestCase):
         self.assertEqual(len(self.sent),1)
         self.assertIn("Восстановлена",self.sent[0][0])
         self.assertEqual(self.ctrl.settings["attempt"],"1.0.1")
+
+    def test_owner_opt_in_and_distributed_interval(self):
+        for limit in (0, 600):
+            with patch.object(updates.secrets, "randbelow", return_value=limit) as jitter:
+                self.assertEqual(updates.delay(), 300 + limit)
+                jitter.assert_called_once_with(601)
+        self.ctrl.welcome()
+        self.ctrl.welcome()
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(len(self.sent[0][1]), 5)  # Four modes and a dashboard link.
+        self.assertEqual(self.ctrl.settings["mode"], "notify")
+        self.ctrl.handle("mode", True, "stable")
+        self.assertIn("automatically", self.sent[-1][0])
+        self.assertEqual(self.ctrl.settings["mode"], "notify")
+        self.ctrl.handle("save", True, "stable")
+        self.ctrl.load()
+        self.assertEqual(self.ctrl.settings["mode"], "stable")
+        self.ctrl.welcome()
+        self.assertEqual(len(self.sent), 3)
+        self.bot.state.data["key"] = "e"*64
+        self.ctrl.load()
+        self.assertEqual(self.ctrl.settings["mode"], "notify")
+        self.assertFalse(self.ctrl.settings.get("prompted"))
+
+    def test_stable_and_patch_never_apply_incompatible_versions(self):
+        self.ctrl.store(mode="stable")
+        self.env, self.raw = sign(version="2.0.0")
+        with patch.object(launcher, "stage") as stage:
+            self.ctrl.check(False)
+            self.env, self.raw = sign(version="2.0.1", minimum="2.0.0", sequence=2)
+            self.ctrl.check(False)
+            stage.assert_not_called()
+        self.assertTrue(updates.eligible("stable", "1.5.8"))
+        self.assertFalse(updates.eligible("patch", "1.5.8"))
+        self.assertFalse(updates.eligible("manual", "1.0.1"))
+        self.assertFalse(updates.eligible("notify", "1.0.1"))
+        self.assertFalse(updates.eligible("stable", "1.0.0"))
+        self.assertFalse(self.bot.stop.is_set())
+
+    def test_network_loss_and_bad_bytes_retry_after_recovery(self):
+        self.ctrl.store(mode="stable")
+        valid = dict(status="available", envelope=self.env)
+        for failure in (RemoteError("Proxy Soxy", 503), self.raw[:-1]):
+            self.api.updates.side_effect = [valid, valid, failure, {"ok": True}]
+            self.ctrl.check(False)
+            self.assertFalse(self.bot.stop.is_set())
+            self.assertFalse(self.ctrl.settings.get("attempt"))
+            self.assertFalse(self.sent)
+        self.assertEqual([e["code"] for e in self.ctrl.settings["events"]], ["network", "invalid"])
+        self.api.updates.side_effect = self.exchange
+        with patch.object(launcher, "stage") as stage:
+            self.ctrl.check(False)
+            stage.assert_called_once()
+        self.assertTrue(self.bot.restarting)
+
+    def test_invalid_signature_and_outage_keep_store_running(self):
+        self.ctrl.store(mode="stable")
+        invalid = dict(self.env, signature="0" * 128)
+        self.api.updates.side_effect = [RemoteError("Proxy Soxy"), dict(status="available", envelope=invalid)]
+        with patch.object(launcher, "stage") as stage:
+            for exc in (RemoteError, release.ReleaseError):
+                with self.assertRaises(exc):
+                    self.ctrl.check(False)
+                self.assertFalse(self.bot.stop.is_set())
+                self.assertIsNone(self.ctrl.offer)
+            stage.assert_not_called()
+        self.assertEqual(self.ctrl.settings["sequence"], 0)
+
+    def test_modified_source_blocks_auto_and_manual_overwrite(self):
+        self.ctrl.store(mode="stable")
+        custom = self.root / "src/bot.py"
+        body = custom.read_bytes() + b"\n# Custom integrations\n"
+        custom.write_bytes(body)
+        self.ctrl.check(False)
+        self.assertEqual(self.ctrl.managed, "modified")
+        self.assertEqual(self.ctrl.settings["mode"], "notify")
+        self.assertIn("вручную", self.sent[-1][0])
+        self.assertNotIn("Обновить сейчас", str(self.sent[-1][1]))
+        self.ctrl.handle("install", False, "1.0.1")
+        self.assertTrue(all(call.args[0]["kind"] == "check" for call in self.api.updates.call_args_list))
+        with self.assertRaisesRegex(launcher.UpdateError, "modified"):
+            launcher.stage(self.home, self.env, self.raw)
+        self.assertEqual(custom.read_bytes(), body)
+        self.assertFalse(self.bot.stop.is_set())
+
+    def test_hosting_without_write_access_and_docker_use_manual_instructions(self):
+        with patch.object(launcher, "preflight", side_effect=launcher.UpdateError("permissions")):
+            self.ctrl.handle("mode", True, "stable")
+            self.assertIn("hosting panel", self.sent[-1][0])
+            self.assertEqual(self.ctrl.managed, "restricted")
+        with patch.dict(os.environ, SOXY_UPDATE_MANAGED="docker"):
+            self.ctrl.handle("save", True, "stable")
+            self.ctrl.check(False)
+            self.assertIn("Docker", self.sent[-1][0])
+            self.assertEqual(self.ctrl.managed, "docker")
+            self.assertEqual(self.ctrl.settings["mode"], "notify")
+            self.assertEqual(self.api.updates.call_args.args[0]["managed"], "docker")
+            with self.assertRaisesRegex(launcher.UpdateError, "docker"):
+                launcher.stage(self.home, self.env, self.raw)
+            self.assertFalse(self.bot.stop.is_set())

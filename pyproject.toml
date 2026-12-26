@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proxy-soxy-embed"
-version = "2.1.0"
+version = "2.2.0"
 description = "Self-hosted proxy store API, Python SDK and embeddable checkout for existing bots and websites"
 readme = "README.md"
 requires-python = ">=3.11"

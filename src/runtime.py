@@ -191,6 +191,7 @@ def run(root, rotate=False, *, fix_owner=False, home=None, manual_owner=False):
                     state.update(offset=offset)
                 bot = Bot(api, state)
                 if welcome is not None:
+                    bot.owner_en = welcome
                     bot.commands.put_nowait((config.owner, welcome, "/owner"))
                 bot.run(username)
                 return

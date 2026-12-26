@@ -3,4 +3,4 @@
 from .client import APIError, Client
 
 __all__ = ("Client", "APIError")
-__version__ = "2.1.0"
+__version__ = "2.2.0"

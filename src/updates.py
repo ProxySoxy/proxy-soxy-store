@@ -1,7 +1,6 @@
 """Local owner consent and a single, isolated stable release worker."""
 import hashlib
 import json
-import re
 import secrets
 import sys
 import time
@@ -13,15 +12,22 @@ from .api import RemoteError
 from .config import read_private, save
 
 VERSION = release.VERSION
-MODES = ("notify", "patch", "manual")
-LABELS = {"notify": ("Уведомления", "Notify me"), "patch": ("Автообновление PATCH", "Auto PATCH"),
+MODES = ("stable", "patch", "notify", "manual")
+LABELS = {"stable": ("Стабильные · рекомендуем", "Stable · recommended"),
+          "notify": ("Только уведомления", "Notify me"), "patch": ("Только исправления PATCH", "Only PATCH fixes"),
           "manual": ("Только вручную", "Manual only")}
 
 
-def delay(first=False, failures=0):
+def delay(failures=0):
+    # Spread the first check too. An outage must not cause a synchronized retry.
     if failures:
-        return min(12 * 3600, 60 * 2 ** min(failures - 1, 10)) + secrets.randbelow(90)
-    return 25 + secrets.randbelow(275) if first else 41400 + secrets.randbelow(3601)
+        return min(3600, 300 * 2 ** min(4, failures - 1)) + secrets.randbelow(301)
+    return 300 + secrets.randbelow(601)
+
+
+def eligible(mode, version):
+    old, new = release.semver(VERSION), release.semver(version)
+    return new > old and ((mode == "stable" and old[0] == new[0]) or (mode == "patch" and patch(version)))
 
 
 def patch(version):
@@ -40,12 +46,13 @@ class Updates:
         self.lock = Lock()
         self.buttons = {}
         self.settings = None
-        self.next = now() + delay(first=True)
+        self.next = now() + delay()
         self.failures = 0
         self.last = 0
         self.offer = None
         self.notice = ""
         self.syncing = False
+        self.managed = "manual"
 
     def load(self):
         self.home = self.bot.state.path.parent
@@ -54,12 +61,23 @@ class Updates:
         # A new owner or different installation cannot inherit previous consent.
         identity = hashlib.sha256((self.bot.state.data["key"] + str(self.bot.owner)).encode()).hexdigest()
         if existing.get("identity") != identity:
-            existing = dict(identity=identity, mode="notify", events=[], sequence=0, generation=0, en=False)
+            existing = dict(identity=identity, mode="notify", events=[], sequence=0, generation=0,
+                            en=self.bot.owner_en)
         if existing.get("mode") not in MODES:
             raise ValueError()
-        if not release.ROOT_KEY:
-            existing["mode"] = "manual"
         self.settings = existing
+        self.refresh_management()
+
+    def refresh_management(self):
+        self.managed = launcher.management(self.home, probe=True)
+        mode = self.settings["mode"]
+        if not release.ROOT_KEY:
+            self.settings["mode"] = "manual"
+        elif self.managed != "native" and mode in ("stable", "patch"):
+            # Never silently reinstate consent after moving to another host
+            # or switching to a locally maintained fork.
+            self.store(mode="notify", prompted=False)
+        return self.managed
 
     def store(self, **fields):
         data = self.settings | fields
@@ -113,6 +131,7 @@ class Updates:
                     self.buttons[key] = (sent["message_id"], time.monotonic()+86400, command)
                 while len(self.buttons) > 96:
                     self.buttons.pop(next(iter(self.buttons)))
+            return True
 
     @property
     def en(self):
@@ -128,7 +147,7 @@ class Updates:
     def exchange(self, kind):
         return self.bot.api.updates(dict(kind=kind, version=VERSION, python="%d.%d" % sys.version_info[:2],
                                          api=release.API_VERSION, mode=self.settings["mode"],
-                                         events=self.settings["events"]))
+                                         managed=self.managed, events=self.settings["events"]))
 
     def report(self):
         try:
@@ -138,6 +157,8 @@ class Updates:
 
     def fetch(self):
         self.offer = None
+        self.notice = ""
+        self.refresh_management()
         data = self.exchange("check")
         self.last = now()
         if not release.ROOT_KEY:
@@ -180,6 +201,41 @@ class Updates:
         self.offer = env
         self.notice = ""
 
+    def instructions(self):
+        if self.managed == "docker" or launcher.docker():
+            return self.t("Обновите образ Docker и пересоздайте контейнер с тем же томом .reseller и настройками.",
+                          "Update the Docker image and recreate the container with the same .reseller volume and settings.")
+        if self.managed == "modified":
+            return self.t("Обнаружены изменения в коде. Сохраните свою копию и перенесите изменения вручную "
+                          "перед переходом на новую версию. Ваши файлы останутся на месте.",
+                          "Local code changes detected. Back up your fork and merge the new version manually. "
+                          "Your files will stay in place.")
+        return self.t("Обновите клиент через панель хостинга. Остановите бота. Сохраните .env и .reseller, "
+                      "замените файлы клиента из проверенного выпуска и запустите python main.py. Подробности в README.",
+                      "Use the hosting panel. Stop the bot. Keep .env and .reseller, replace the client files "
+                      "from a verified release and run python main.py. See README.")
+
+    def preferences(self):
+        modes = MODES if self.managed == "native" else ("notify", "manual")
+        message = self.t("Как обновлять магазин?", "How would you like to update your store?")
+        if self.managed == "native":
+            message += self.t(
+                "\n\nСтабильные обновления включают совместимые улучшения и исправления. PATCH включает "
+                "только исправления. При автообновлении бот сам перезапустится и сохранит настройки.",
+                "\n\nStable includes compatible improvements and fixes. PATCH installs fixes only. "
+                "Automatic updates restart the bot and keep your settings.")
+        else:
+            message += "\n\n" + self.instructions()
+        message += self.t("\n\nИзменить выбор можно в кабинете или через /update.",
+                          "\n\nChange your preference in the dashboard or with /update.")
+        return self.send(message, [(LABELS[m][self.en], "mode", m) for m in modes])
+
+    def welcome(self):
+        if (release.ROOT_KEY and self.settings["mode"] == "notify"
+                and not self.settings.get("prompted") and self.preferences()):
+            self.store(prompted=True)
+            self.report()
+
     def menu(self, announce=False, news=False):
         t = self.t
         rows = []
@@ -190,13 +246,18 @@ class Updates:
             message = t("🚀 Доступно обновление магазина", "🚀 Store update available")
             message += "\n\n" + VERSION + " → " + version + "\n\n" + m["notes"]["en" if self.en else "ru"]
             message += t("\n\nНастройки и данные магазина сохранятся.", "\n\nYour data and settings are kept.")
-            rows.append((t("Обновить сейчас", "Update now"), "confirm", version))
+            if self.managed == "native" and self.settings.get("attempt") != version:
+                rows.append((t("Обновить сейчас", "Update now"), "confirm", version))
+            elif self.managed == "native":
+                message += "\n\n" + self.instructions()
             if not news:
                 rows.append((t("Что нового", "What's new"), "news"))
             if announce:
                 rows.append((t("Напомнить позже", "Remind me later"), "later", version))
         elif self.notice:
             message += "\n" + self.notice
+        if self.managed != "native":
+            message += "\n\n" + self.instructions()
         if not announce:
             rows += [(t("Проверить обновления", "Check for updates"), "check"),
                      (t("Настройки обновлений", "Preferences"), "settings"),
@@ -204,12 +265,14 @@ class Updates:
         self.send(message, rows)
 
     def install(self, version, automatic=False):
-        if not self.authorized() or (automatic and (self.settings["mode"] != "patch" or not patch(version))):
+        if not self.authorized() or (automatic and not eligible(self.settings["mode"], version)):
             return
         if self.settings.get("attempt") == version:
             return self.manual()
         try:
             self.fetch()
+            if self.managed != "native":
+                return self.manual()
             if not self.offer or self.offer["manifest"]["version"] != version:
                 return self.menu()
             env = self.offer
@@ -217,31 +280,41 @@ class Updates:
             launcher.preflight(self.home, m["size"])
             raw = self.bot.api.updates(dict(kind="archive", sha256=m["sha256"]))
             release.unpack(m, raw)
-            self.fetch()  # A pause, revocation or rollout change during transfer cancels activation.
-            if env != self.offer or not self.authorized():
-                return self.menu()
-            self.event(version, "installing", attempt=version)
+            self.event(version, "installing")
             self.report()
+            self.fetch()  # A pause, revocation or rollout change during transfer cancels activation.
+            if env != self.offer or not self.authorized() or self.managed != "native":
+                self.event(version, "error", "stale")
+                self.report()
+                return self.menu()
+            # No network wait between the final permission check and staging.
+            # A crash before launch.json commits must permit a later retry.
             launcher.stage(self.home, env, raw)
             self.bot.restarting = True
             self.bot.stop.set()
         except (OSError, ValueError, RemoteError, launcher.UpdateError) as exc:
             code = getattr(exc, "code", "network" if isinstance(exc, RemoteError) else "invalid")
-            if code not in ("storage","permissions","incompatible","invalid","busy","stale","network","broken"):
+            if code not in ("storage","permissions","incompatible","invalid","busy","stale","network","broken","modified","docker"):
                 code = "invalid"
-            manual = code in ("storage","permissions","incompatible","broken")
+            manual = code in ("storage","permissions","incompatible","broken","modified","docker")
+            if code in ("modified", "docker"):
+                self.managed = code
+            if automatic and not manual:
+                self.next = now() + max(delay(failures=1), getattr(exc, "retry", 0))
+                last = self.settings["events"][-1:] or [{}]
+                if last[0].get("version") == version and last[0].get("code") == code:
+                    return
             self.event(version, "manual" if manual else "error", code, attempt=version if manual else "")
             self.report()
             if manual:
                 return self.manual()
+            if automatic:
+                return  # Keep serving and retry silently on the next staggered check.
             self.send(self.t("Не удалось установить обновление. Текущая версия сохранена. Откройте /update для повтора.",
                              "Update failed. The current version was kept. Use /update to retry."))
 
     def manual(self):
-        self.send(self.t("Обновите клиент через панель хостинга. Остановите бота. Сохраните .env и .reseller, "
-                         "замените файлы клиента из проверенного выпуска и запустите python main.py. Подробности в README.",
-                         "Use the hosting panel. Stop the bot. Keep .env and .reseller, replace the client files "
-                         "from a verified release and run python main.py. See README."))
+        self.send(self.instructions())
 
     def finish(self):
         result = launcher.result(self.home)
@@ -260,19 +333,17 @@ class Updates:
         self.next = now() + delay()
         if manual:
             return self.menu()
-        if not self.offer:
+        if not self.offer or self.settings["mode"] == "manual":
             return
         v = self.offer["manifest"]["version"]
         if self.settings.get("attempt") == v:
             return
+        if self.managed == "native" and eligible(self.settings["mode"], v):
+            return self.install(v, automatic=True)
         due = self.settings.get("remind", 0)
-        if self.settings.get("announced") != v or (due and now() >= due) or (
-                self.settings["mode"]=="patch" and patch(v) and self.settings.get("auto")!=v):
-            self.store(announced=v, remind=0)
-            if self.settings["mode"] == "patch" and patch(v):
-                self.store(auto=v)
-                return self.install(v, automatic=True)
+        if self.settings.get("announced") != v or (due and now() >= due):
             self.menu(announce=True)
+            self.store(announced=v, remind=0)
 
     def handle(self, action, en, param):
         if en is not None and en != self.en:
@@ -283,6 +354,8 @@ class Updates:
         if not release.ROOT_KEY:
             if action == "sync":
                 return self.fetch()
+            if launcher.docker():
+                return self.manual()
             self.send(t("Установлен клиент ", "Installed client ") + VERSION +
                           t("\n\nОбновляйте вручную. Сверьте client.zip с SHA256SUMS, остановите бота, "
                             "сохраните .reseller/ и .env, замените файлы и запустите python main.py.",
@@ -306,7 +379,7 @@ class Updates:
         if action == "confirm":
             release.semver(param)
             self.fetch()
-            if not self.offer or self.offer["manifest"]["version"] != param:
+            if self.managed != "native" or not self.offer or self.offer["manifest"]["version"] != param:
                 return self.menu()
             self.send(t("Установить версию ", "Install version ") + param + "?" +
                       t(" Бот перезапустится.", " The bot will restart."),
@@ -317,16 +390,26 @@ class Updates:
             self.store(remind=now()+86400)
             self.send(t("Напомню через сутки.", "I'll remind you tomorrow."))
         elif action == "settings":
-            self.send(t("Режим обновлений", "Update preference"),
-                      [(LABELS[m][self.en],"mode",m) for m in MODES])
-        elif action == "mode" and param in MODES:
-            self.send(t("Выбрать режим «", "Switch to “")+LABELS[param][self.en]+t("»?", "”?")+
-                      (t(" Исправления PATCH будут устанавливаться автоматически с перезапуском бота.",
-                         " PATCH releases will install automatically and restart the bot.") if param=="patch" else ""),
-                      [(t("Подтвердить", "Confirm"),"save",param)])
-        elif action == "save" and param in MODES:
-            self.store(mode=param, remind=0, auto="")
-            self.next = now()+delay(first=True)
+            self.refresh_management()
+            self.preferences()
+        elif action in ("mode", "save") and param in MODES:
+            if self.refresh_management() != "native" and param in ("stable", "patch"):
+                return self.manual()
+            if action == "mode":
+                note = ""
+                if param == "patch":
+                    note = t(" Исправления PATCH будут устанавливаться автоматически с перезапуском бота.",
+                             " PATCH releases will install automatically and restart the bot.")
+                elif param == "stable":
+                    note = t(" Совместимые обновления в пределах основной версии будут устанавливаться "
+                             "автоматически с перезапуском бота.",
+                             " Compatible updates in the same major version will install automatically "
+                             "and restart the bot.")
+                self.send(t("Выбрать режим «", "Switch to “")+LABELS[param][self.en]+t("»?", "”?")+note,
+                          [(t("Подтвердить", "Confirm"),"save",param)])
+                return
+            self.store(mode=param, remind=0, prompted=True)
+            self.next = now()+delay()
             self.report()
             self.send(t("Сохранено. ", "Saved. ")+LABELS[param][self.en])
         elif action == "history":
@@ -350,6 +433,7 @@ class Updates:
                 if not started:
                     started = True
                     self.finish()
+                    self.welcome()
                 try:
                     action, en, param = self.jobs.get(timeout=1)
                 except Empty:
@@ -357,11 +441,11 @@ class Updates:
                         self.check(False)
                     continue
                 self.handle(action,en,param)
-            except Exception:
+            except Exception as exc:
                 # The optional worker must not block polling, pre-checks or acknowledgements.
                 self.offer = None
                 self.failures += 1
-                self.next = now()+delay(failures=self.failures)
+                self.next = now()+max(delay(failures=self.failures), getattr(exc, "retry", 0))
                 if action and action!="sync":
                     try:
                         if not self.settings:

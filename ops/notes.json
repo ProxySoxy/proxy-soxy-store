@@ -1,0 +1,4 @@
+{
+  "ru": "Обновления магазина с проверкой подписи внутри клиента. Владелец выбирает стабильные версии, только исправления, уведомления или ручной режим. При неудачном старте возвращается предыдущая версия. При переходе с 1.x, 2.0.0 или 2.1.0 один раз замените код с сохранением .reseller и .env. Для Docker пересоберите образ. Embed и SDK обновляйте самостоятельно.",
+  "en": "Signed updates verified by the store itself. Choose compatible stable releases, patches only, notifications or manual checks. Failed starts revert to the previous version. Upgrade 1.x, 2.0.0 or 2.1.0 once by hand, keeping .reseller and .env. Rebuild the Docker image for container deployments. Embed and SDK versions stay under your control."
+}

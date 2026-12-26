@@ -2,7 +2,7 @@
 
 [Русский](DOCKER.ru.md) · [Store setup](../README.md)
 
-Use the full v2.1.0 source directory with Docker Engine and Compose v2 on Linux. Run the commands from the directory containing `compose.yaml`. Choose the mode that matches your business.
+Use the full v2.2.0 source directory with Docker Engine and Compose v2 on Linux. Run the commands from the directory containing `compose.yaml`. Choose the mode that matches your business.
 
 | Use case | Compose profile | Persistent local volume |
 | --- | --- | --- |
@@ -83,3 +83,14 @@ Pause new checkouts and reconcile pending payments. Stop the selected profile wi
 Rebuild and start the same profile with `up -d --build` under the same project name. Check the bot owner, order history and worker status as applicable. To roll back, use the previous compatible source with the current data. Restoring an older ledger can lose payments or replay events. Never run `down -v` or remove a volume during an update.
 
 If migrating from an existing process, stop it before copying data. Move the entire `.reseller/` directory or the complete SQLite directory, including any WAL files, into the corresponding private volume. The container runs as UID and GID `10001`. Preserve private permissions and supply the original environment settings. Stop if a previously registered bot asks you to claim it again.
+
+## Telegram bot upgrades
+
+The container reports available updates. Code ships in the image. Keep the same Compose project, `bot_state` volume and environment. Stage the verified source separately and retain the old image. Set the original project name with `-p` to reuse its volume. Build before stopping the bot.
+
+```sh
+docker compose -p "${COMPOSE_PROJECT_NAME:?}" --profile standalone build bot
+docker compose -p "$COMPOSE_PROJECT_NAME" --profile standalone up -d --no-deps bot
+```
+
+Check `/update`, the owner and existing orders. For rollback rebuild the previous version with the same volume. Never delete the volume or run two copies.

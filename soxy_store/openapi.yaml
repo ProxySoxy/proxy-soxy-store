@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Proxy Soxy Reseller API
-  version: 2.1.0
+  version: 2.2.0
   description: |
     Сервер магазина принимает JSON и возвращает JSON без дополнительной обёртки.
     Суммы указаны в копейках, время в секундах Unix. В рабочей сети используйте HTTPS.

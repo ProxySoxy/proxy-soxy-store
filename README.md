@@ -1,6 +1,6 @@
 # Proxy Soxy Reseller
 
-**English** · [Русский](README.ru.md) · [Download v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0) · [MIT](LICENSE)
+**English** · [Русский](README.ru.md) · [Download v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.2.0) · [MIT](LICENSE)
 
 Start a branded proxy shop or add proxy sales to an existing app. Customers pay your business. You set the retail prices. Proxy Soxy charges the wholesale cost to your approved account.
 
@@ -10,7 +10,7 @@ Start a branded proxy shop or add proxy sales to an existing app. Customers pay 
 | --- | --- | --- |
 | **Launch a Telegram store** | Ready-to-run bot, hosted storefront, 12 designs, owner dashboard, payments and delivery | [Standalone](docs/STANDALONE.md) · [client.zip](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/client.zip) |
 | **Sell in an existing app** | Responsive storefront for a website or bot. Keep your login, payments and customer balances | [Embed](docs/EMBED.md) · [embed.zip](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/embed.zip) |
-| **Build with the API and SDK** | Run the order service without a storefront. Use HTTP from any language or the Python SDK | [API / SDK](docs/API.md) · [OpenAPI](soxy_store/openapi.yaml) · [Python](https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.1.0/proxy_soxy_embed-2.1.0-py3-none-any.whl) |
+| **Build with the API and SDK** | Run the order service without a storefront. Use HTTP from any language or the Python SDK | [API / SDK](docs/API.md) · [OpenAPI](soxy_store/openapi.yaml) · [Python](https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.2.0/proxy_soxy_embed-2.2.0-py3-none-any.whl) |
 
 <p align="center">
   <img src="docs/screens/catalog-en.png" width="30%" alt="Static proxy and UDP">
@@ -54,6 +54,8 @@ The store service and worker share a ledger. Only the merchant backend can repor
 Embed and API require a standard Proxy Soxy key, a Russian account with a RUB balance and separate spending consent. A quote expires and does not reserve inventory. Review late payments or uncertain outcomes. Reporting a verified payment can trigger a real purchase.
 
 ## Deployment and updates
+
+Owners manage Sigstore-signed Telegram client updates in Updates. Keep the current profile and replace code once by hand when upgrading from 1.x, 2.0.0 or 2.1.0.
 
 [Docker Compose](docs/DOCKER.md) · [Upgrades and migration](docs/MIGRATION.md) · [Architecture and extensions](docs/CUSTOMIZE.md) · [Community](https://t.me/ProxySoxyAPI)
 

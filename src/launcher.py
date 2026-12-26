@@ -118,6 +118,8 @@ def _finish(home, record, status):
 
 def healthy(home):
     """Called by the running client after registration and a successful poll."""
+    if docker():
+        return
     record = _read(home)
     if record["trial"]:
         _require(record["pending"] == release.VERSION)
@@ -150,8 +152,45 @@ def _inspect(home, folder, version, *, trial=False):
     manifest = release.verify(json.loads(files.pop("manifest.json")), installed=not trial)
     _require(manifest["version"] == version)
     release.validate_contents(manifest, files)
+    _require(release.verify_source(folder), "invalid")
     _constants(home.parent, files)
     return manifest
+
+
+def docker():
+    return os.getenv("SOXY_UPDATE_MANAGED", "").strip().lower() == "docker"
+
+
+def management(home, *, probe=False):
+    """Report only the reason code, never local file names, hashes or environment."""
+    if not release.ROOT_KEY:
+        return "manual"
+    if docker():
+        return "docker"
+    if os.name != "posix" or not sys.executable:
+        return "restricted"
+    try:
+        # A local edit to the original installation matters even when running
+        # from a previously selected signed version. Never replace either one.
+        if not release.verify_source(home.parent):
+            return "modified"
+        active = _read(home)["active"]
+        if active:
+            _inspect(home, home / "releases" / active, active)
+        if probe:
+            preflight(home, 1)
+    except UpdateError as exc:
+        return "restricted" if exc.code in ("storage", "permissions") else "modified"
+    except (OSError, SetupError):
+        return "restricted"
+    except (ValueError, RecursionError):
+        return "modified"
+    return "native"
+
+
+def _require_native(home):
+    managed = management(home)
+    _require(managed == "native", managed if managed in ("docker", "modified") else "permissions")
 
 
 def _smoke(folder):
@@ -189,6 +228,7 @@ def _prepare(home, envelope, archive, record, folder):
         _sync(work)
         _inspect(home, work, version, trial=True)
         _smoke(work)
+        _require_native(home)
         reserve = folder / ".switch-space"
         if not reserve.exists():
             with reserve.open("xb") as slot:
@@ -212,6 +252,7 @@ def stage(home, envelope, archive):
     """Stage a verified package. The old client keeps serving until it stops cleanly."""
     _require(_GATE.acquire(blocking=False), "busy")
     try:
+        _require_native(home)
         preflight(home, len(archive))
         import fcntl
         folder = _versions(home)
@@ -333,6 +374,7 @@ def _supervise(root, args):
                     folder = _versions(home) / selected
                     manifest = _inspect(home, folder, selected, trial=trial)
                     if trial:
+                        _require_native(home)
                         release.require_upgrade(manifest, record["active"] or release.VERSION,
                                                 floor=record["sequence"], generation=record["generation"])
                     code = _spawn(home, folder, fd, args, trial)
@@ -375,7 +417,9 @@ def start(root):
             return 0
         if sys.flags.isolated and args[:1] == ["--selected"] and len(args) >= 2:
             return _selected(root)
-        if os.name == "posix" and args in ([], ["--rotate"], ["--fix-owner"]):
+        # Containers always execute the packaged image. A persistent volume
+        # may contain local overlays from a previous non-container host.
+        if not docker() and os.name == "posix" and args in ([], ["--rotate"], ["--fix-owner"], ["--manual-owner"]):
             return _supervise(root, args)
         from . import runtime
         return runtime.main()

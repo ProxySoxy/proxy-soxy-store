@@ -1,6 +1,6 @@
 # Proxy Soxy Reseller · Встроенная витрина
 
-[English](EMBED.md) · [Проект](../README.ru.md) · [API магазина](API.ru.md) · [Цены и оформление](CUSTOMIZE.ru.md) · [v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0)
+[English](EMBED.md) · [Проект](../README.ru.md) · [API магазина](API.ru.md) · [Цены и оформление](CUSTOMIZE.ru.md) · [v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.2.0)
 
 <img align="right" src="widget.png" width="270" alt="Витрина с выбором страны, срока аренды, количества прокси и UDP">
 
@@ -37,7 +37,7 @@
 
 ## Встройте витрину на сайт
 
-Скопируйте нужные [примеры из v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.1.0/examples) в приложение. В его виртуальном окружении установите SDK командой `python -m pip install .` из корня проекта. Пример для Flask использует действующую авторизацию сайта и постоянный ID из `session["user_id"]`.
+Скопируйте нужные [примеры из v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.2.0/examples) в приложение. В его виртуальном окружении установите SDK командой `python -m pip install .` из корня проекта. Пример для Flask использует действующую авторизацию сайта и постоянный ID из `session["user_id"]`.
 
 ```python
 import os

@@ -41,14 +41,14 @@ If the hosting catalog offers a Proxy Soxy Reseller template, select it, enter t
 
 ### Install on a VPS
 
-The following commands install [v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0) in a new directory. Stop if the checksum fails.
+The following commands install [v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.2.0) in a new directory. Stop if the checksum fails.
 
 ```sh
 set -eu
 umask 077
 mkdir proxy-soxy-store
 cd proxy-soxy-store
-base=https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.1.0
+base=https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.2.0
 curl -fLsS "$base/client.zip" -o client.zip
 curl -fLsS "$base/SHA256SUMS" -o SHA256SUMS
 sha256sum -c SHA256SUMS
@@ -95,7 +95,11 @@ Run one instance per bot. Use a process manager or a panel to restart the client
 
 ## Client updates
 
-Version 2.1.0 uses manual updates. Send `/update` as the verified owner to see your version and get the [latest release](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest). This build cannot install code automatically.
+The owner chooses a mode in **Updates** or via `/update`. **Stable** installs compatible updates in the same major version, **Patch** stays on the same major and minor, **Notify** asks you to install and **Manual** leaves checks to you. You can change your choice later. Until you confirm, the client stays on its current code.
+
+On a signed installation the bot checks the platform cache every 5 to 15 minutes in background modes. Distribution is gradual. The client verifies the Sigstore signature from this project’s GitHub Actions workflow locally, version, compatibility and archive contents, finishes work in progress and tries the update. A failed start brings back the previous code with the current profile. If the update service is offline, the store keeps running. Modified installations, unsigned source builds and restricted hosts require a manual upgrade. The API, SDK and embedded checkout stay on the versions you deploy.
+
+**First upgrade from 1.x, 2.0.0 or 2.1.0**
 
 1. Download `client.zip` and `SHA256SUMS` from the same release. Verify them in a separate directory and keep the previous installer.
 2. Stop the old process. Back up `.reseller/`, `.env` if present and your hosting settings to encrypted storage. Keep the newest state intact when replacing the code. Install the new dependencies and start a single copy.
@@ -129,6 +133,6 @@ Adapt messages, menus and deployment under the [MIT license](../LICENSE). The cl
 
 **Integrating an existing app** · [Widget](EMBED.md) · [API and SDK](API.md)
 
-For a source installation, clone the [public repository](https://github.com/ProxySoxy/proxy-soxy-store) at tag `v2.1.0`, enter its root and follow Quick start from the virtual environment step. Run `python -m unittest discover -s tests -v` in the source tree. Contributions are welcome via pull request with offline tests and a short description. Keep credentials, private state and customer data out of issues and commits.
+For a source installation, clone the [public repository](https://github.com/ProxySoxy/proxy-soxy-store) at tag `v2.2.0`, enter its root and follow Quick start from the virtual environment step. Run `python -m unittest discover -s tests -v` in the source tree. Contributions are welcome via pull request with offline tests and a short description. Keep credentials, private state and customer data out of issues and commits.
 
 [Hosting integration](HOSTING.md) · [Proxy Soxy](https://t.me/ProxySoxyBot) · [Community](https://t.me/ProxySoxyAPI) · [MIT license](../LICENSE)

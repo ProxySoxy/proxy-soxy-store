@@ -13,7 +13,7 @@ Use a Russian [Proxy Soxy](https://t.me/ProxySoxyBot) account with a RUB balance
 On Linux, use an unprivileged user and Python 3.11 or newer. Install one instance per store.
 
 ```bash
-git clone --branch v2.1.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
+git clone --branch v2.2.0 --depth 1 https://github.com/ProxySoxy/proxy-soxy-store.git
 cd proxy-soxy-store
 python3 -m venv .venv
 . .venv/bin/activate
@@ -45,7 +45,7 @@ Monitor `GET /v1/account`. After 30 seconds without a worker heartbeat the servi
 
 ## 2. Try the catalog and an unpaid quote
 
-Run the examples from the project root. Provide only `SOXY_PUBLIC_URL` and `SOXY_STORE_TOKEN` to your application. If it runs in a separate Python environment, install the dependency-free SDK with `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.1.0'`.
+Run the examples from the project root. Provide only `SOXY_PUBLIC_URL` and `SOXY_STORE_TOKEN` to your application. If it runs in a separate Python environment, install the dependency-free SDK with `python -m pip install 'git+https://github.com/ProxySoxy/proxy-soxy-store.git@v2.2.0'`.
 
 | Example | Read-only command |
 | --- | --- |

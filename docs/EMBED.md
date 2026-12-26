@@ -1,6 +1,6 @@
 # Proxy Soxy Reseller · Embedded storefront
 
-[Русский](EMBED.ru.md) · [Project](../README.md) · [Store API](API.md) · [Pricing and branding](CUSTOMIZE.md) · [v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0)
+[Русский](EMBED.ru.md) · [Project](../README.md) · [Store API](API.md) · [Pricing and branding](CUSTOMIZE.md) · [v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.2.0)
 
 <img align="right" src="widget.png" width="270" alt="Storefront with country, rental period, quantity and UDP controls">
 
@@ -37,7 +37,7 @@ First request `GET /v1/rotation/catalog`. If it returns plans, open a fresh widg
 
 ## Add it to a website
 
-From the [v2.1.0 source](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.1.0/examples), copy the example modules you use into your application. Install the SDK in your application's virtual environment from the project root with `python -m pip install .`. The Flask example expects an existing login and a stable `session["user_id"]`.
+From the [v2.2.0 source](https://github.com/ProxySoxy/proxy-soxy-store/tree/v2.2.0/examples), copy the example modules you use into your application. Install the SDK in your application's virtual environment from the project root with `python -m pip install .`. The Flask example expects an existing login and a stable `session["user_id"]`.
 
 ```python
 import os

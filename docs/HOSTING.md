@@ -9,9 +9,9 @@ Use the **Standalone** archive `client.zip` for BHost and other Python hosts. Th
 | Resource | URL |
 | --- | --- |
 | Source | https://github.com/ProxySoxy/proxy-soxy-store |
-| Current stable release for this guide | [v2.1.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.1.0) |
-| Pinned installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.1.0/client.zip |
-| Pinned checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.1.0/SHA256SUMS |
+| Current stable release for this guide | [v2.2.0](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v2.2.0) |
+| Pinned installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.2.0/client.zip |
+| Pinned checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v2.2.0/SHA256SUMS |
 | Latest stable installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/client.zip |
 | Latest checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/SHA256SUMS |
 
@@ -35,7 +35,7 @@ Pin a release for reproducible deployments. Download the installer and checksum 
 
 After first launch, let the authenticated installation owner open `.reseller/activate.txt` in the file manager. An optional **Open bot** button can read it on demand. Accept only the current bot's exact `https://t.me/` path with a single `start=claim_…` parameter. Keep this value out of logs, caches, referrers and analytics. Hide the button when the file disappears. Do not copy a live activation link into a template.
 
-The link lasts up to ten minutes. The owner taps **Start → Confirm ownership** in Telegram. A plain `/start` grants no rights. Restarting before confirmation replaces the link. After confirmation the client reuses its saved owner and registration. The bot requests approval before sending the token to Proxy Soxy. Direct the owner to the [current store setup guide](https://github.com/ProxySoxy/proxy-soxy-store/blob/v2.1.0/docs/STANDALONE.md#connect-your-store). The owner starts a request under **Settings → Connect Proxy Soxy** in the store dashboard. In [My stores in @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores), the owner grants viewing and purchasing permissions, sets limits and confirms purchases. Accepting ruble payments requires a separate checkbox. The owner then confirms purchases in the store dashboard.
+The link lasts up to ten minutes. The owner taps **Start → Confirm ownership** in Telegram. A plain `/start` grants no rights. Restarting before confirmation replaces the link. After confirmation the client reuses its saved owner and registration. The bot requests approval before sending the token to Proxy Soxy. Direct the owner to the [current store setup guide](https://github.com/ProxySoxy/proxy-soxy-store/blob/v2.2.0/docs/STANDALONE.md#connect-your-store). The owner starts a request under **Settings → Connect Proxy Soxy** in the store dashboard. In [My stores in @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores), the owner grants viewing and purchasing permissions, sets limits and confirms purchases. Accepting ruble payments requires a separate checkbox. The owner then confirms purchases in the store dashboard.
 
 ### Keeping one copy online
 
@@ -68,7 +68,11 @@ Save as `/etc/systemd/system/proxy-soxy-store.service`. Stop any interactive cop
 
 ### Upgrades and recovery
 
-Version 2.1.0 uses manual updates through the host. A child Python process is not required for normal operation. A verified owner can check the version using `/update`. Do not enable automatic replacement from a moving Git branch.
+The owner chooses a mode in **Updates** or via `/update`. **Stable** installs compatible updates in the same major version, **Patch** stays on the same major and minor, **Notify** asks you to install and **Manual** leaves checks to you. You can change your choice later. Until you confirm, the client stays on its current code.
+
+On a signed installation the bot checks the platform cache every 5 to 15 minutes in background modes. Distribution is gradual. The client verifies the Sigstore signature from this project’s GitHub Actions workflow locally, version, compatibility and archive contents, finishes work in progress and tries the update. A failed start brings back the previous code with the current profile. If the update service is offline, the store keeps running. Modified installations, unsigned source builds and restricted hosts require a manual upgrade. The API, SDK and embedded checkout stay on the versions you deploy.
+
+Keep the hidden state directory writable and persistent. Allow the Python supervisor to start a child interpreter. If the host disallows this, replace code through its panel. Never overwrite the profile or follow a moving Git branch. Upgrade 1.x, 2.0.0 and 2.1.0 once by hand.
 
 1. Stage a verified client and dependencies separately. Retain the previous code and dependencies.
 2. Stop the old instance, make an encrypted backup of `.reseller/`, `.env` and hosting settings. Retain the same token, user and source. Transfer the private directory including hidden files and permissions if moving hosts.
@@ -79,7 +83,7 @@ Version 2.1.0 uses manual updates through the host. A child Python process is no
 
 Для BHost и других Python-хостингов используйте архив **Standalone** `client.zip`. Тарифы ротации загружаются из каталога платформы. Переменная `SOXY_ROTATION` нужна только для собственного сервера Embed или API.
 
-Задайте в шаблоне одно обязательное закрытое поле `BOT_TOKEN`. Одинаковый архив подходит для самостоятельной установки и для панели. Ссылки на закреплённый выпуск `v2.1.0` и последнюю версию есть в [таблице загрузок](#hosting-panel-setup).
+Задайте в шаблоне одно обязательное закрытое поле `BOT_TOKEN`. Одинаковый архив подходит для самостоятельной установки и для панели. Ссылки на закреплённый выпуск `v2.2.0` и последнюю версию есть в [таблице загрузок](#hosting-panel-setup).
 
 1. Скачайте `client.zip` и `SHA256SUMS` из одного выпуска. Следуйте перенаправлениям GitHub, но сохраняйте только постоянные ссылки. Выполните `sha256sum -c SHA256SUMS`. Если сумма не совпала, остановитесь. При смене версии скачайте оба файла с одного закреплённого тега.
 2. Распакуйте архив в пустой приватный каталог. В корне находятся `main.py`, `requirements.txt`, `src/`, `docs/`, инструкции, лицензия и `.env.example`. Используйте этот каталог как рабочий. На Python 3.12 в отдельном виртуальном окружении установите зависимости командой `python -m pip install -r requirements.txt`. Запустите `python main.py` от обычного пользователя.
@@ -87,9 +91,13 @@ Version 2.1.0 uses manual updates through the host. A child Python process is no
 4. Выделите для каждой установки постоянный приватный каталог `.reseller/` рядом с `main.py`. Нужны запись, блокировка файлов, синхронизация и атомарное переименование. На Linux используйте права `0700` для каталога и `0600` для файлов. Исключите одновременный запуск двух копий бота.
 5. Скрывайте `BOT_TOKEN` в панели, не записывайте его в журнал, адреса и команды. `INSTALL_SOURCE` по умолчанию равен `self`. Для аналитики можно задать `host:example`, `partner:example` или `bhost`. Это поле не даёт прав доступа.
 6. Покажите владельцу установки `.reseller/activate.txt` в закрытом файловом менеджере. Для кнопки «Открыть бота» читайте файл при каждом нажатии и проверяйте адрес текущего бота на `https://t.me/` с единственным параметром `start=claim_…`. Не помещайте ссылку в кеш, журналы и аналитику. Скройте кнопку при исчезновении файла. Без доступа к приватным файлам владелец может [узнать свой ID](STANDALONE.ru.md#как-узнать-свой-id) и указать `OWNER_ID` до регистрации.
-7. За 10 минут владелец должен открыть ссылку и нажать «Старт → Подтвердить владение». После перезапуска до подтверждения появится новая ссылка. После привязки клиент использует сохранённого владельца. Передачу токена владелец подтверждает отдельно. Покажите ему [актуальную инструкцию по подключению](https://github.com/ProxySoxy/proxy-soxy-store/blob/v2.1.0/docs/STANDALONE.ru.md#подключение-магазина). В кабинете своего бота владелец нажимает **Настройки → Подключить Proxy Soxy**. В разделе [«Мои магазины» в @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores) он разрешает просмотр и закупки, задаёт лимиты и подтверждает закупки. Для рублёвых оплат нужна отдельная галочка. Затем владелец подтверждает закупки в кабинете магазина.
+7. За 10 минут владелец должен открыть ссылку и нажать «Старт → Подтвердить владение». После перезапуска до подтверждения появится новая ссылка. После привязки клиент использует сохранённого владельца. Передачу токена владелец подтверждает отдельно. Покажите ему [актуальную инструкцию по подключению](https://github.com/ProxySoxy/proxy-soxy-store/blob/v2.2.0/docs/STANDALONE.ru.md#подключение-магазина). В кабинете своего бота владелец нажимает **Настройки → Подключить Proxy Soxy**. В разделе [«Мои магазины» в @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores) он разрешает просмотр и закупки, задаёт лимиты и подтверждает закупки. Для рублёвых оплат нужна отдельная галочка. Затем владелец подтверждает закупки в кабинете магазина.
 8. Для постоянной работы используйте [пример systemd](#keeping-one-copy-online) или аналог в панели. Перед заменой файлов отправьте `SIGTERM` и дождитесь завершения процесса. При ошибке настроек с кодом 2 проверьте параметры до следующего запуска.
 
-Выпуск 2.1.0 обновляется вручную. Владелец проверяет версию командой `/update`. Для обычной работы дочерний Python-процесс не нужен. Подготовьте новый архив и зависимости отдельно. Остановите клиент и сохраните зашифрованную резервную копию `.reseller/`, `.env` и настроек хостинга. Смените код, сохранив актуальные данные, права и переменные. Запустите одну копию. Проверьте владельца, витрину и прежние заказы. Если существующий магазин предлагает назначить владельца, остановите клиент и проверьте подключение диска.
+В разделе **«Обновления»** или командой `/update` владелец выбирает режим. **Стабильные версии** устанавливаются в пределах текущей основной версии. **Только исправления** сохраняют первые две цифры версии. Можно получать только уведомления или проверять обновления вручную. До подтверждения код остаётся прежним. Выбор можно изменить.
+
+В фоновых режимах подписанный клиент проверяет кеш платформы раз в 5-15 минут. Распространение идёт поэтапно. Клиент локально проверяет подпись Sigstore от GitHub Actions этого проекта, совместимость и содержимое архива, завершает текущие операции и пробует запустить новую версию. При неудачном старте возвращается прежний код с актуальным профилем. Если сервис обновлений недоступен, магазин продолжает работать. Для изменённых сборок, исходников без ключа и хостингов с ограничениями используйте ручное обновление. Версии API, SDK и виджета остаются под вашим контролем.
+
+Для фоновой установки нужны постоянный каталог `.reseller` с правом записи и запуск дочернего процесса Python. При ограничениях хостинга используйте замену кода в панели. С версий 1.x, 2.0.0 и 2.1.0 перейдите один раз вручную. Подготовьте новый архив и зависимости отдельно. Остановите клиент и сохраните зашифрованную резервную копию `.reseller/`, `.env` и настроек хостинга. Смените код, сохранив актуальные данные, права и переменные. Запустите одну копию. Проверьте владельца, витрину и прежние заказы. Если существующий магазин предлагает назначить владельца, остановите клиент и проверьте подключение диска.
 
 Для отката верните прежний код и зависимости с актуальным состоянием. Не заменяйте новые отметки обработки событий старыми. Восстанавливайте приватную копию данных только при их фактической потере. Заказы и выдачи хранятся на платформе.

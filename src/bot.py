@@ -154,6 +154,7 @@ class Bot:
         self.api = api
         self.state = state
         self.owner = api.config.owner
+        self.owner_en = False
         self.shop = None
         self.stop = Event()
         self.commands = Queue(maxsize=128)
@@ -270,6 +271,7 @@ class Bot:
                     with self.guard:
                         if self.shop.store == pending.shop.store and self.shop.pair == pending.shop.pair:
                             # The server confirmed ownership. Only /install can activate sales.
+                            self.owner_en = english(user)
                             self.shop = replace(self.shop, verified=True, pair="")
                 text = ("Бот подключён. Проверьте настройки. · Bot connected. Check your settings."
                         if connected else

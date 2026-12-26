@@ -70,6 +70,7 @@ services:
     environment:
       BOT_TOKEN:
       OWNER_ID:
+      SOXY_UPDATE_MANAGED: docker
       INSTALL_SOURCE: "${INSTALL_SOURCE:-self}"
     command: ["python", "main.py"]
 

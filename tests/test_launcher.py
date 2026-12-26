@@ -45,10 +45,12 @@ class Launcher(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         src = Path(__file__).resolve().parents[1]
         self.files = {name: (src / name).read_bytes() for name in release.FILES}
-        for name in launcher._FIXED:
+        envelope, archive = sign(self.files, version="1.0.0")
+        original = release.unpack(release.verify(envelope, root=PIN), archive, root=PIN)
+        for name in release.FILES:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.files[name])
+            path.write_bytes(original[name])
         config = Config("913:" + secrets.token_urlsafe(27), 71, "bhost")
         self.config = config
         with locked(self.root) as self.home:
@@ -278,4 +280,31 @@ def request(host, path, body=None, *, key=None, timeout=7):
         self.assertTrue((self.home / "done").exists() and (self.home / "acked").exists())
         self.assertEqual(launcher.result(self.home)["status"], "success")
         self.original["ack"] = 0
+        self.verify_state(101)
+
+    def test_local_edit_during_staging_and_after_first_switch(self):
+        bundle = sign(self.files | {"src/runtime.py": GOOD})
+        source = self.root / "src/custom.py"
+        with patch.object(launcher, "_smoke", side_effect=lambda folder: source.write_text("custom = 1")):
+            with self.assertRaisesRegex(launcher.UpdateError, "modified"):
+                launcher.stage(self.home, *bundle)
+        self.assertEqual(source.read_text(), "custom = 1")
+        self.assertFalse(launcher._read(self.home)["pending"])
+        source.unlink()
+        self.serve(bundle)
+        active = self.home / "releases/1.0.1/src/api.py"
+        active.write_text("custom = 2")
+        with self.assertRaisesRegex(launcher.UpdateError, "modified"):
+            launcher.stage(self.home, *sign(self.files, version="1.0.2", sequence=2))
+        self.assertEqual(active.read_text(), "custom = 2")
+        self.assertEqual(launcher._read(self.home)["active"], "1.0.1")
+
+    def test_docker_executes_image_and_preserves_volume(self):
+        self.serve(sign(self.files | {"src/runtime.py": GOOD}))
+        original = (self.home / "launch.json").read_bytes()
+        with patch.dict(os.environ, SOXY_UPDATE_MANAGED="docker"), \
+                patch.object(runtime, "main", return_value=0) as image:
+            self.assertEqual(launcher.start(self.root), 0)
+            image.assert_called_once_with()
+        self.assertEqual((self.home / "launch.json").read_bytes(), original)
         self.verify_state(101)

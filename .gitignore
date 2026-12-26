@@ -43,3 +43,9 @@
 !/ops/
 !/ops/package.py
 !/ops/verify-publication.sh
+
+!/ops/stable.py
+!/ops/notes.json
+!/.github/
+!/.github/workflows/
+!/.github/workflows/release.yml
