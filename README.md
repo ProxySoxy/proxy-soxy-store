@@ -46,7 +46,7 @@ The store service and worker share a ledger. Only the merchant backend can repor
 | Feature | Standalone | Embed and API |
 | --- | --- | --- |
 | Static HTTP and SOCKS5, renewal, UDP | Yes | Yes |
-| Rotating plans | Subject to catalog | Unavailable to standard client keys |
+| Rotating plans | Subject to catalog | Optional, requires supplier support and store opt-in |
 | Storefront hosting | Proxy Soxy | Your server or app |
 | Payments | Eligible methods in the dashboard | Your wallet or payment provider through an adapter |
 | Telegram bot | Required | Optional |

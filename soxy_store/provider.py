@@ -1,4 +1,4 @@
-"""Server-side client for the public Proxy Soxy static API (v1)."""
+"""Server-side client for the public Proxy Soxy API (v1)."""
 
 from __future__ import annotations
 
@@ -359,3 +359,115 @@ class Provider:
                 )
             )
         return results
+
+    def rotation_catalog(self):
+        data = self._request("GET", "/me/rotation/catalog")
+        _require(data.get("product") == "rotation" and data.get("currency") == "RUB"
+                 and data.get("test_mode") is False and data.get("access_scope") == "pool"
+                 and type(data.get("purchase_enabled")) is bool and isinstance(data.get("packages"), list))
+        if not data["purchase_enabled"]:
+            return []
+        rows = []
+        for item in data["packages"]:
+            _require(isinstance(item, dict))
+            package = item.get("package_id")
+            _require(package in ("gb-1", "gb-10", "gb-50", "unlimited-30")
+                     and item.get("currency") == "RUB" and _integer(item.get("amount_minor")))
+            unit, n = package.split("-")
+            _require(item.get("kind") == unit and item.get("gb") == (int(n) if unit == "gb" else None)
+                     and item.get("days") == (30 if unit == "unlimited" else None))
+            rows.append(dict(package_id=package, cost_minor=item["amount_minor"]))
+        _require(len({r["package_id"] for r in rows}) == len(rows))
+        return rows
+
+    def rotation_quote(self, package, ref):
+        _input(_matches(_REF, ref) and package in ("gb-1", "gb-10", "gb-50", "unlimited-30"))
+        data = self._request("POST", "/me/rotation/quotes", {"package_id": package, "customer_ref": ref})
+        _require(data.get("test_mode") is False and data.get("kind") == "rotation"
+                 and data.get("purchase_available") is True and data.get("customer_ref") == ref
+                 and data.get("package_id") == package and _matches(_QUOTE, data.get("quote_id"))
+                 and _integer(data.get("expires_at"), int(time.time()) + 1))
+        return dict(quote_id=data["quote_id"], cost_minor=_money(data), expires_at=data["expires_at"])
+
+    def rotation_operation(self, *, op=None, quote=None, idem=None, recover=False):
+        if op:
+            _input(_matches(_OP, op))
+            path = "/me/rotation/operations/" + op
+            data = self._request("POST", path + "/reconcile", {}) if recover else self._request("GET", path)
+        else:
+            _input(_matches(_QUOTE, quote) and _matches(r"[A-Za-z0-9._-]{8,128}", idem))
+            data = self._request("POST", "/me/rotation/confirm", {"quote_id": quote}, idem)
+        state, access = data.get("state"), data.get("access_id")
+        _require(data.get("kind") == "rotation" and data.get("test_mode") is False
+                 and _matches(_OP, data.get("operation_id")) and (not op or data["operation_id"] == op)
+                 and _matches(_QUOTE, data.get("quote_id")) and (not quote or data["quote_id"] == quote)
+                 and _matches(_REF, data.get("customer_ref")) and isinstance(state, str) and state in _STATES
+                 and type(data.get("needs_attention")) is bool
+                 and (_matches(r"ord-[a-z0-9]{12,32}", access) if state == "COMPLETED" else access is None))
+        return dict(kind="rotation", operation_id=data["operation_id"], quote_id=data["quote_id"],
+                    state=state, customer_ref=data["customer_ref"], cost_minor=_money(data),
+                    needs_attention=data["needs_attention"], package_id=data.get("package_id"),
+                    proxy_ids=[access] if access else [])
+
+    def rotation_portfolio(self, ref, wanted):
+        """Read only this buyer once per page and match the original sale before displaying details."""
+        _input(_matches(_REF, ref))
+        result = {}
+        cursor = 0
+        while len(result) < len(wanted):
+            page = self._request("GET", "/me/rotation/proxies?" + urlencode(dict(customer_ref=ref, cursor=cursor)))
+            rows = page.get("proxies")
+            _require(page.get("customer_ref") == ref and isinstance(rows, list) and len(rows) <= 20)
+            for data in rows:
+                _require(isinstance(data, dict) and data.get("customer_ref") == ref)
+                access = data.get("access_id")
+                _require(_matches(r"ord-[a-z0-9]{12,32}", access) and access not in result)
+                if access in wanted:
+                    op, package = wanted[access]
+                    result[access] = self._rotation_access(data, op, ref, access, package)
+            if page.get("next_cursor") is None:
+                break
+            _require(page["next_cursor"] == cursor + 20 and cursor < 10000)
+            cursor += 20
+        return result
+
+    @staticmethod
+    def _rotation_access(data, op, ref, access, package):
+        _require(_matches(_OP, op))
+        p = data.get("pool")
+        _require(data.get("kind") == "rotation" and data.get("test_mode") is False
+                 and data.get("state") == "COMPLETED" and data.get("operation_id") == op
+                 and data.get("customer_ref") == ref and data.get("access_id") == access
+                 and data.get("package_id") == package and isinstance(p, dict))
+        t = p.get("traffic")
+        _require(isinstance(t, dict) and type(p.get("active")) is bool and type(p.get("editable")) is bool
+                 and (p.get("country") is None or _matches(_COUNTRY, p.get("country"))))
+        choices = p.get("countries", [])
+        _require(isinstance(choices, list) and all(_matches(_COUNTRY, x) for x in choices))
+        gb = package.startswith("gb-")
+        _require(t.get("unlimited") is (not gb) and _integer(t.get("updated_at")))
+        if gb:
+            _require(_integer(t.get("remaining_bytes"), 0) and t.get("total_bytes") == int(package[3:]) * 2**30
+                     and t["remaining_bytes"] <= t["total_bytes"] and t.get("expires_at") is None)
+        else:
+            _require(_integer(t.get("expires_at")) and t.get("remaining_bytes") is None)
+        out = dict(kind="rotation", package_id=package, active=p["active"], country=p.get("country"),
+                   editable=p["editable"], countries=choices, remaining_bytes=t.get("remaining_bytes"),
+                   total_bytes=t.get("total_bytes"), expires_at=t.get("expires_at"), updated_at=t["updated_at"])
+        if p["active"]:
+            c = data.get("credentials")
+            _require(isinstance(c, dict) and c.get("host") == "rotate.psnode.me" and c.get("http_port") == 3129
+                     and c.get("socks5_port") == 1081 and _matches(r"[A-Za-z0-9_-]{1,80}", c.get("login"))
+                     and _matches(r"[A-Za-z0-9_-]{1,128}", c.get("password")))
+            for key, port in (("http", 3129), ("socks5", 1081)):
+                out[key] = f"rotate.psnode.me:{port}:{c['login']}:{c['password']}"
+        return out
+
+    def rotation_country(self, op, access, before, country, idem):
+        _input(_matches(_OP, op) and _matches(r"ord-[a-z0-9]{12,32}", access))
+        _input(all(cc is None or _matches(_COUNTRY, cc) for cc in (before, country)))
+        _input(_matches(r"[A-Za-z0-9._-]{8,128}", idem))
+        data = self._request("POST", "/me/rotation/operations/" + op + "/country",
+                             dict(access_id=access, country=country, expected_country=before), idem)
+        _require(data.get("access_id") == access and "country" in data and data["country"] == country)
+        return {"country": country}

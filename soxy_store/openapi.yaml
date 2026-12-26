@@ -91,6 +91,7 @@ paths:
                 additionalProperties: false
                 required: [title, origin, language, expires_at]
                 properties:
+                  rotation: {type: boolean, default: false}
                   title: {type: string}
                   logo_url: {type: string, description: "Optional same-origin HTTPS image URL or empty"}
                   accent: {type: string, pattern: '^(#[A-Fa-f0-9]{6})?$'}
@@ -161,7 +162,7 @@ paths:
         default: {$ref: '#/components/responses/Error'}
     post:
       operationId: createOrder
-      summary: Рассчитать и создать заказ на покупку, продление или UDP
+      summary: Рассчитать и создать заказ на статику, ротацию, продление или UDP
       description: |
         Для сервера продавца поле buyer_id обязательно. В сессии виджета оно
         запрещено. Сохраните ключ идемпотентности до запроса. Для того же намерения
@@ -277,6 +278,63 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/MerchantOrder'}
         default: {$ref: '#/components/responses/Error'}
+  /rotation/catalog:
+    get:
+      operationId: rotationCatalog
+      summary: Ротационные тарифы с ценами продавца
+      responses:
+        '200':
+          description: Пустой список при отключённых продажах
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, currency]
+                properties:
+                  currency: {$ref: '#/components/schemas/Currency'}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, package_id, price_minor]
+                      properties:
+                        kind: {const: rotation}
+                        package_id: {$ref: '#/components/schemas/Package'}
+                        price_minor: {$ref: '#/components/schemas/Amount'}
+        default: {$ref: '#/components/responses/Error'}
+  /rotation/{asset}/country:
+    post:
+      operationId: setRotationCountry
+      summary: Изменить страну доступа с проверкой предыдущего значения
+      parameters:
+        - {in: path, name: asset, required: true, schema: {$ref: '#/components/schemas/ID'}}
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, pattern: '^[a-zA-Z0-9._-]{8,128}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [country, expected_country]
+              properties:
+                buyer_id: {$ref: '#/components/schemas/BuyerID'}
+                expected_country: {$ref: '#/components/schemas/AutoCountry'}
+                country: {$ref: '#/components/schemas/AutoCountry'}
+      responses:
+        '200':
+          description: Страна сохранена. null означает автоматический выбор.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [country]
+                properties:
+                  country: {$ref: '#/components/schemas/AutoCountry'}
+        default: {$ref: '#/components/responses/Error'}
   /proxies:
     get:
       operationId: proxies
@@ -295,15 +353,9 @@ paths:
                   items:
                     type: array
                     items:
-                      type: object
-                      required: [id, country, expires_at, udp_until, http, socks5]
-                      properties:
-                        id: {$ref: '#/components/schemas/ID'}
-                        country: {$ref: '#/components/schemas/Country'}
-                        expires_at: {$ref: '#/components/schemas/Time'}
-                        udp_until: {type: [integer, 'null'], minimum: 1}
-                        http: {type: string, format: password}
-                        socks5: {type: string, format: password}
+                      oneOf:
+                        - $ref: '#/components/schemas/StaticAccess'
+                        - $ref: '#/components/schemas/RotationAccess'
         default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
@@ -384,8 +436,46 @@ components:
       maxItems: 100
       uniqueItems: true
       items: {$ref: '#/components/schemas/ID'}
+    Package: {type: string, enum: [gb-1, gb-10, gb-50, unlimited-30]}
+    AutoCountry:
+      oneOf:
+        - {$ref: '#/components/schemas/Country'}
+        - {type: 'null'}
+    StaticAccess:
+      type: object
+      required: [id, country, expires_at, udp_until, http, socks5]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        country: {$ref: '#/components/schemas/Country'}
+        expires_at: {$ref: '#/components/schemas/Time'}
+        udp_until: {type: [integer, 'null'], minimum: 1}
+        http: {type: string, format: password}
+        socks5: {type: string, format: password}
+    RotationAccess:
+      type: object
+      required: [id, kind]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        kind: {const: rotation}
+        package_id: {$ref: '#/components/schemas/Package'}
+        status: {const: unavailable}
+        active: {type: boolean}
+        editable: {type: boolean}
+        countries: {type: array, items: {$ref: '#/components/schemas/Country'}}
+        country: {$ref: '#/components/schemas/AutoCountry'}
+        remaining_bytes: {type: [integer, 'null'], minimum: 0}
+        total_bytes: {type: [integer, 'null'], minimum: 0}
+        expires_at: {type: [integer, 'null'], minimum: 1}
+        updated_at: {$ref: '#/components/schemas/Time'}
+        http: {type: string, format: password}
+        socks5: {type: string, format: password}
     SelectionFields:
       oneOf:
+        - type: object
+          required: [kind, package_id]
+          properties:
+            kind: {type: string, const: rotation}
+            package_id: {$ref: '#/components/schemas/Package'}
         - type: object
           required: [kind, country, days, count]
           properties:

@@ -202,6 +202,7 @@
   }
   function describe(order) {
     const p = order.selection || order;
+    if (p.kind === 'rotation') return t('Ротация','Rotation') + ' · ' + rotationName(p.package_id);
     const title = p.kind === 'renew' ? t('Продление','Renewal') :
       p.kind === 'udp' ? 'UDP' : t('Статические прокси','Static proxies');
     return [title,p.country && country(p.country),positive(p.count) && p.count + ' IP',
@@ -473,9 +474,41 @@
     return data.items.filter(item => /^[A-Z]{2}$/.test(item.country) && positive(item.days) &&
       positive(item.max_count) && positive(item.price_minor) && Number.isSafeInteger(item.price_minor * item.max_count));
   }
+  function rotationName(plan) {
+    return plan === 'unlimited-30' ? t('Безлимит на 30 дней', 'Unlimited for 30 days') :
+      plan.slice(3) + t(' ГБ',' GB');
+  }
+  async function rotationPlans(main,id) {
+    const section = box('panel config',el('h2','',t('Ротационные прокси','Rotating proxies')));
+    main.append(section);
+    try {
+      const result = await api('rotation/catalog');
+      if (view !== id) return;
+      if (!result.items.length) { section.remove(); return; }
+      for (const plan of result.items) {
+        if (!['gb-1','gb-10','gb-50','unlimited-30'].includes(plan.package_id) || !positive(plan.price_minor)) continue;
+        const feedback=box('');
+        const next=button(rotationName(plan.package_id)+' · '+money(plan.price_minor),()=>
+          requestOrder({kind:'rotation',package_id:plan.package_id},next,feedback),'soft');
+        section.append(next,feedback);
+      }
+    } catch (e) {
+      if (view===id) section.append(problem(e,()=>navigate('catalog')));
+    }
+  }
   async function loadCatalog(main,id) {
-    const items = await getCatalog();
+    if (profile.rotation === true) {
+      main.replaceChildren();
+      const area = box('');
+      main.append(area);
+      void rotationPlans(main,id);
+      main = area;
+    }
+    let items;
+    try { items = await getCatalog(); }
+    catch (error) { main.replaceChildren(problem(error,()=>navigate('catalog'))); return; }
     if (view !== id) return;
+    if (profile.rotation && !items.length) { main.remove(); return; }
     const heading = box('row heading',el('h1','',t('Статические прокси','Static proxies')),
       span('HTTP + SOCKS5','protocols'));
     main.replaceChildren(heading,...(items.length ? [rent(items)] :
@@ -595,9 +628,15 @@
     body.append(next,feedback);
   }
   function proxyCard(p) {
-    if (!validID(p.id) || !positive(p.expires_at) || !/^[A-Z]{2}$/.test(p.country)) throw new Error('response');
-    const until = t('До ', 'Until ') + date(p.expires_at);
-    const header = box('row',box('location',flag(p.country),el('strong','',country(p.country))),span(until,'muted'));
+    const rotating = p.kind === 'rotation';
+    if (rotating && p.status === 'unavailable')
+      return box('panel',span(t('Не удалось получить данные ротации.','Rotation details are unavailable.')),
+        button(t('Обновить','Refresh'),()=>navigate('proxies'),'secondary'));
+    if (!validID(p.id) || (!rotating && (!positive(p.expires_at) || !/^[A-Z]{2}$/.test(p.country)))) throw new Error('response');
+    const until = p.expires_at ? t('До ', 'Until ') + date(p.expires_at) : '';
+    const header = rotating ? box('row',el('strong','',rotationName(p.package_id)),
+      span(p.active ? t('Активен','Active') : t('Не активен','Inactive'),'muted')) :
+      box('row',box('location',flag(p.country),el('strong','',country(p.country))),span(until,'muted'));
     const card = box('panel proxy-card',header,span('№ '+p.id,'reference'));
     const formats = ['http','socks5'].filter(key=>typeof p[key]==='string' && p[key]);
     if (formats.length) {
@@ -625,6 +664,34 @@
       card.append(protocol,access,copy,message);
     }
     const now = Math.floor(Date.now()/1000);
+    if (rotating) {
+      if (positive(p.expires_at)) card.append(span(until));
+      if (Number.isSafeInteger(p.remaining_bytes)) {
+        const gb = (p.remaining_bytes / 2**30).toLocaleString(lang,{maximumFractionDigits: 3});
+        card.append(span(t('Осталось ','Remaining ') + gb + t(' ГБ',' GB')));
+      }
+      card.append(span(t('Страна','Country')+' · '+(p.country?country(p.country):t('Авто','Auto'))));
+      if (p.editable && p.active && p.countries.length) {
+        const list=el('select','');
+        list.setAttribute('aria-label',t('Выберите страну','Select country'));
+        for (const cc of ['', ...new Set([p.country, ...p.countries].filter(Boolean))]) {
+          const option=el('option','',cc?country(cc):t('Авто','Auto'));
+          option.value=cc; option.selected=cc===(p.country||'');
+          list.append(option);
+        }
+        const feedback=box('');
+        const save=button(t('Сменить страну','Change country'),async()=>{
+          if (save.disabled || (list.value||null)===p.country) return;
+          save.disabled=true;
+          try {
+            await api('rotation/'+p.id+'/country',{expected_country:p.country,country:list.value||null},crypto.randomUUID());
+            if (card.isConnected) await navigate('proxies');
+          } catch (err) { feedback.replaceChildren(problem(err,()=>navigate('proxies'))); }
+        },'soft');
+        card.append(list,save,feedback);
+      }
+      return card;
+    }
     if (p.udp_until) card.append(span('UDP · '+ t('до ','until ') + date(p.udp_until),'muted'));
     const actions = box('actions',button(t('Продлить','Renew'),()=>accessory(p,'renew'),'soft'));
     if (p.expires_at > now && (!p.udp_until || p.udp_until < p.expires_at)) {

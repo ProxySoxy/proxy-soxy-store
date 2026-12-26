@@ -4,7 +4,7 @@
 
 Use your own interface, account system and checkout. Your backend calls the Store API on your server. It quotes retail prices, tracks each order and supplies credentials after fulfilment. The worker buys the service from your Proxy Soxy RUB account after your backend records a verified payment.
 
-This guide covers static proxies with HTTP and SOCKS5, optional UDP, renewals and UDP extensions. Standard API keys do not expose rotating plans. Check availability in the live catalog.
+This guide covers static proxies with HTTP and SOCKS5, optional UDP, renewals and UDP extensions. Check availability in the live catalog.
 
 ## 1. Install the store service
 
@@ -120,3 +120,13 @@ Use `Authorization: Bearer <merchant token>`, JSON objects for POST and a stable
 The SDK raises `APIError` with `status` and `code`. For 409 inspect the conflict, for 429 wait before retrying. On 5xx or transport failure verify the original result before any further action. Monitor `shop.orders(state="review")`, declined orders and long-running payments.
 
 To test both examples against a temporary local store and simulated inventory, run `python -m unittest discover -s tests -p test_examples.py`. These tests require no live credentials. Install Bash, curl and jq to include the direct HTTP check.
+
+## Rotation
+
+Ordinary keys in release 2.0.0 support static proxies. This branch adds rotation for compatible suppliers. New rotation orders are disabled by default. Verify supplier support before setting `SOXY_ROTATION=1` on both the server and worker. Spending consent, merchant limits and purchase markup still apply. Use plans from `client.rotation_catalog()["items"]`. Select a country after delivery. The static country filter does not control the rotation pool.
+
+Call `client.create_rotation(buyer, package_id, idempotency_key=saved_uuid)`. Persist the UUID before sending. Use the existing `settle`, `order` and `recover` flow. Never create a second order after a timeout.
+
+Look for `kind == "rotation"` in `client.proxies(buyer)["items"]`. Refresh later if `status == "unavailable"`. Quotas are in bytes. Check expiry for unlimited plans. When `editable` is true use `client.set_country(buyer, row["id"], row["country"], choice, idempotency_key=change_uuid)`. Pick from `countries` or use `None` for automatic selection. Read the current setting after a conflict. Keep credentials private.
+
+Before rollback disable new rotation sales and reconcile paid orders with a compatible worker. Keep compatible code for active rotation users and pending orders. Version 2.0.0 cannot service them.

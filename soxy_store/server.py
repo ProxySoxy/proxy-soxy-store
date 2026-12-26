@@ -28,6 +28,7 @@ def configure(env):
         env.get("SOXY_DATABASE", "data/store.sqlite3"),
         Provider(env["SOXY_API_KEY"]),
         require_worker=True,
+        rotation=env.get("SOXY_ROTATION") == "1",
         prices=prices,
         countries=countries,
         markups={k: int(env.get("SOXY_MARKUP_" + k.upper(), "2000")) for k in ("purchase", "renew", "udp")},
@@ -191,6 +192,7 @@ def create_app(store=None, env=None):
             accent=accent,
             origin=g.session["origin"],
             language=g.session["language"],
+            **({"rotation": True} if store.rotation else {}),
             expires_at=g.session["until"],
         )
 
@@ -211,6 +213,18 @@ def create_app(store=None, env=None):
     def catalog():
         check(not g.body)
         return store.catalog()
+
+    @app.get("/v1/rotation/catalog")
+    def rotation_catalog():
+        check(not g.body)
+        return store.rotation_catalog()
+
+    @app.post("/v1/rotation/<asset>/country")
+    def rotation_country(asset):
+        who = buyer()
+        check(set(g.body) == {"expected_country", "country"})
+        return store.rotation_country(who, asset, g.body["expected_country"], g.body["country"],
+                                      request.headers.get("Idempotency-Key"))
 
     @app.get("/v1/proxies")
     def proxies():

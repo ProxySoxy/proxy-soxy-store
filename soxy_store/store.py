@@ -115,6 +115,7 @@ class Store:
         daily_limit=1000000,
         clock=time.time,
         require_worker=False,
+        rotation=False,
     ):
         self.database = Path(database).absolute()
         self.provider, self.clock = provider, clock
@@ -148,6 +149,7 @@ class Store:
         self._catalog = None
         self._until = 0
         self._bound = False
+        self.rotation = rotation is True
         self.require_worker = require_worker
         self.database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         check(not self.database.is_symlink(), "invalid_database")
@@ -260,7 +262,7 @@ class Store:
 
     def _price(self, cost, selection):
         # Both catalog and quote use the same policy. A merchant cannot set prices from the browser.
-        suggested = self.retail(cost, selection["kind"])
+        suggested = self.retail(cost, "purchase" if selection["kind"] == "rotation" else selection["kind"])
         amount = suggested
         if selection["kind"] == "purchase":
             code = f"{selection['country']}/{selection['days']}" + ("+udp" if selection.get("udp") else "")
@@ -300,6 +302,18 @@ class Store:
                 self._catalog = items
                 self._until = self.now() + 30
             return {"items": [dict(i) for i in self._catalog], "currency": "RUB"}
+
+    def rotation_catalog(self):
+        if not self.rotation:
+            return {"items": [], "currency": "RUB"}
+        self.bind()
+        items = []
+        for p in self.provider.rotation_catalog():
+            selection = dict(kind="rotation", package_id=p["package_id"])
+            price = self._price(p["cost_minor"], selection)
+            if p["cost_minor"] <= min(self.caps):
+                items.append(dict(selection, price_minor=price))
+        return {"items": items, "currency": "RUB"}
 
     def get_ref(self, db, buyer):
         check(string(buyer, BUYER))
@@ -359,6 +373,9 @@ class Store:
     def _selection(raw):
         check(type(raw) is dict)
         kind = raw.get("kind")
+        if kind == "rotation":
+            check(set(raw) == {"kind", "package_id"} and raw["package_id"] in ("gb-1", "gb-10", "gb-50", "unlimited-30"))
+            return raw
         check(kind in ("purchase", "renew", "udp"))
         if kind == "purchase":
             check(set(raw) <= {"kind", "country", "days", "count", "udp"})
@@ -384,12 +401,13 @@ class Store:
         return {**raw, "proxy_ids": sorted(ids)}
 
     def _target(self, db, buyer, selection):
-        if selection["kind"] == "purchase":
+        if selection["kind"] in ("purchase", "rotation"):
             return selection
         ids = []
         for public in selection["proxy_ids"]:
             a = db.execute("SELECT remote FROM assets WHERE buyer=? AND id=?", (buyer, public)).fetchone()
             check(a, "not_found", 404)
+            check(not a[0].startswith("ord-"), "invalid_product")
             ids.append(a[0])
         return {**selection, "proxy_ids": ids}
 
@@ -444,7 +462,11 @@ class Store:
                 "product_unavailable",
                 409,
             )
-        quote = self.provider.quote(target, ref)
+        if selection["kind"] == "rotation":
+            check(self.rotation, "product_unavailable", 409)
+            quote = self.provider.rotation_quote(target["package_id"], ref)
+        else:
+            quote = self.provider.quote(target, ref)
         with self.transaction(False) as db:
             issued = self._last_issued(db)
         balance = self.provider.balance()
@@ -565,6 +587,7 @@ class Store:
         check(
             (not r["operation"] or r["operation"] == result["operation_id"])
             and result["kind"] == target["kind"]
+            and (target["kind"] != "rotation" or result.get("package_id") == target["package_id"])
             and result["cost_minor"] == r["cost"]
             and result["customer_ref"] == ref
             and result.get("quote_id") in (r["quote"], None),
@@ -578,8 +601,8 @@ class Store:
                 not result["needs_attention"]
                 and len(set(ids)) == len(ids)
                 and (
-                    len(ids) == target["count"]
-                    if target["kind"] == "purchase"
+                    len(ids) == target.get("count", 1)
+                    if target["kind"] in ("purchase", "rotation")
                     else set(ids) == set(expected)
                 ),
                 "delivery_mismatch",
@@ -592,7 +615,7 @@ class Store:
             if row["lease"] != lease or row["state"] != "processing":
                 return self._view(db, row)
             if state == "issued":
-                purchase = json.loads(row["selection"])["kind"] == "purchase"
+                purchase = json.loads(row["selection"])["kind"] in ("purchase", "rotation")
                 for remote in ids:
                     if purchase:
                         db.execute(
@@ -641,7 +664,12 @@ class Store:
         r, lease, ref, target = claim
         op = r["operation"]
         try:
-            if op:
+            if target["kind"] == "rotation":
+                result = self.provider.rotation_operation(op=op, quote=r["quote"], idem="reseller_" + order)
+                self._verify(r, ref, target, result)
+                if op and result["state"] not in ("COMPLETED", "DECLINED", "MANUAL_REVIEW"):
+                    result = self.provider.rotation_operation(op=op, recover=True)
+            elif op:
                 result = self.provider.operation(op)
                 self._verify(r, ref, target, result)
                 if result["state"] not in ("COMPLETED", "DECLINED", "MANUAL_REVIEW"):
@@ -688,8 +716,31 @@ class Store:
             ref = db.execute("SELECT ref FROM customers WHERE buyer=?", (buyer,)).fetchone()[0]
         self.bind()
         self.throttle(buyer, "access", 12)
-        return {
-            "items": [
-                dict(row, id=assets[row["id"]]) for row in self.provider.proxies(ref) if row["id"] in assets
-            ]
-        }
+        static = {k: v for k, v in assets.items() if not k.startswith("ord-")}
+        items = [dict(row, id=static[row["id"]]) for row in self.provider.proxies(ref)
+                 if row["id"] in static] if static else []
+        if len(assets) != len(static):
+            with self.transaction(False) as db:
+                rows = db.execute("""SELECT a.id,a.remote,o.operation,o.selection FROM assets a
+                  JOIN orders o ON o.id=a.sale AND o.buyer=a.buyer WHERE a.buyer=? AND o.state='issued'
+                  AND a.remote LIKE 'ord-%'""", (buyer,)).fetchall()
+            wanted = {remote: (op, json.loads(raw)["package_id"]) for _, remote, op, raw in rows}
+            try:
+                portfolio = self.provider.rotation_portfolio(ref, wanted)
+            except UpstreamError:
+                portfolio = {}
+            for item, remote, _, _ in rows:
+                row = portfolio.get(remote, dict(kind="rotation", status="unavailable"))
+                items.append(dict(row, id=item))
+        return {"items": items}
+
+    def rotation_country(self, buyer, asset, expected, country, idem):
+        check(string(buyer, BUYER) and string(asset, ID))
+        self.bind()
+        self.throttle(buyer, "country", 10)
+        with self.transaction(False) as db:
+            row = db.execute("""SELECT a.remote,o.operation FROM assets a
+              JOIN orders o ON o.id=a.sale AND o.buyer=a.buyer
+              WHERE a.buyer=? AND a.id=? AND o.state='issued' AND a.remote LIKE 'ord-%'""", (buyer, asset)).fetchone()
+        check(row, "not_found", 404)
+        return self.provider.rotation_country(row[1], row[0], expected, country, idem)

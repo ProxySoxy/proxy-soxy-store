@@ -162,6 +162,22 @@ class Client:
             {"buyer_id": _text(buyer_id), "origin": origin, "language": language},
         )
 
+    def rotation_catalog(self) -> Result:
+        return self._request("/rotation/catalog")
+
+    def create_rotation(self, buyer_id: str, package_id: str, *, idempotency_key: str | UUID) -> Result:
+        if package_id not in ("gb-1", "gb-10", "gb-50", "unlimited-30"):
+            raise ValueError("Invalid rotation package")
+        body = dict(buyer_id=_text(buyer_id), kind="rotation", package_id=package_id)
+        return _checked_order(self._request("/orders", body, key=str(UUID(str(idempotency_key)))), buyer_id)
+
+    def set_country(self, buyer_id, asset, expected_country, country, *, idempotency_key: str | UUID) -> Result:
+        if any(c is not None and not re.fullmatch(r"[A-Z]{2}", _text(c)) for c in (expected_country, country)):
+            raise ValueError("Invalid country")
+        body = dict(buyer_id=_text(buyer_id), expected_country=expected_country, country=country)
+        return self._request("/rotation/" + _identifier(asset) + "/country", body,
+                             key=str(UUID(str(idempotency_key))))
+
     def create_order(
         self,
         buyer_id: str,
