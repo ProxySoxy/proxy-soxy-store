@@ -1,0 +1,379 @@
+"""Local owner consent and a single, isolated stable release worker."""
+import hashlib
+import json
+import re
+import secrets
+import sys
+import time
+from queue import Empty, Full, Queue
+from threading import Lock
+
+from . import launcher, release
+from .api import RemoteError
+from .config import read_private, save
+
+VERSION = release.VERSION
+MODES = ("notify", "patch", "manual")
+LABELS = {"notify": ("Уведомления", "Notify me"), "patch": ("Автообновление PATCH", "Auto PATCH"),
+          "manual": ("Только вручную", "Manual only")}
+
+
+def delay(first=False, failures=0):
+    if failures:
+        return min(12 * 3600, 60 * 2 ** min(failures - 1, 10)) + secrets.randbelow(90)
+    return 25 + secrets.randbelow(275) if first else 41400 + secrets.randbelow(3601)
+
+
+def patch(version):
+    old, new = release.semver(VERSION), release.semver(version)
+    return old[:2] == new[:2] and new > old
+
+
+def now():
+    return int(time.time())
+
+
+class Updates:
+    def __init__(self, bot):
+        self.bot = bot
+        self.jobs = Queue(maxsize=12)
+        self.lock = Lock()
+        self.buttons = {}
+        self.settings = None
+        self.next = now() + delay(first=True)
+        self.failures = 0
+        self.last = 0
+        self.offer = None
+        self.notice = ""
+        self.syncing = False
+
+    def load(self):
+        self.home = self.bot.state.path.parent
+        self.file = self.home / "updates.json"
+        existing = json.loads(read_private(self.file)) if self.file.exists() else {}
+        # A new owner or different installation cannot inherit previous consent.
+        identity = hashlib.sha256((self.bot.state.data["key"] + str(self.bot.owner)).encode()).hexdigest()
+        if existing.get("identity") != identity:
+            existing = dict(identity=identity, mode="notify", events=[], sequence=0, generation=0, en=False)
+        if existing.get("mode") not in MODES:
+            raise ValueError()
+        if not release.ROOT_KEY:
+            existing["mode"] = "manual"
+        self.settings = existing
+
+    def store(self, **fields):
+        data = self.settings | fields
+        save(self.file, data)
+        self.settings = data
+
+    def authorized(self):
+        shop = self.bot.shop
+        return bool(shop and shop.verified and shop.store == self.bot.state.data["store"]
+                    and self.bot.state.data["owner"] == self.bot.owner and not self.bot.stop.is_set())
+
+    def queue(self, action, en=None, value=""):
+        if not self.authorized():
+            return
+        with self.lock:
+            if action == "sync" and self.syncing:
+                return
+            try:
+                self.jobs.put_nowait((action, en, value))
+                if action == "sync":
+                    self.syncing = True
+            except Full:
+                return
+
+    def callback(self, query):
+        # Bot.callback has already checked sender, private destination and origin.
+        with self.lock:
+            record = self.buttons.pop(query["data"], None)
+        if not record or record[0] != query["message"]["message_id"] or record[1] < time.monotonic():
+            # A button surviving a restart can only open a fresh menu, never repeat consent.
+            self.queue("menu")
+        else:
+            self.queue(*record[2])
+        self.bot.api.telegram("answerCallbackQuery", {"callback_query_id": query["id"]}, timeout=3)
+
+    def send(self, message, rows=()):
+        if not self.authorized():
+            return
+        keyboard, commands = [], {}
+        for title, action, *param in rows:
+            key = "up:" + secrets.token_hex(16)
+            commands[key] = (action, self.en, param[0] if param else "")
+            keyboard.append([{"text": title, "callback_data": key}])
+        if keyboard:
+            keyboard.append([{"text": self.t("Кабинет владельца", "Dashboard"),
+                              "web_app": {"url": self.bot.shop.url(True) + "#updates"}}])
+        sent = self.bot.send(self.bot.owner, message, keyboard)
+        if isinstance(sent, dict) and type(sent.get("message_id")) is int:
+            with self.lock:
+                for key, command in commands.items():
+                    self.buttons[key] = (sent["message_id"], time.monotonic()+86400, command)
+                while len(self.buttons) > 96:
+                    self.buttons.pop(next(iter(self.buttons)))
+
+    @property
+    def en(self):
+        return bool(self.settings["en"])
+
+    def t(self, ru, en):
+        return en if self.en else ru
+
+    def event(self, version, status, code="", **fields):
+        item = dict(id=secrets.token_hex(16), version=version, status=status, code=code, at=now())
+        self.store(events=(self.settings["events"]+[item])[-20:], **fields)
+
+    def exchange(self, kind):
+        return self.bot.api.updates(dict(kind=kind, version=VERSION, python="%d.%d" % sys.version_info[:2],
+                                         api=release.API_VERSION, mode=self.settings["mode"],
+                                         events=self.settings["events"]))
+
+    def report(self):
+        try:
+            self.exchange("report")
+        except RemoteError:
+            pass  # The journal is sent again at the next check.
+
+    def fetch(self):
+        self.offer = None
+        data = self.exchange("check")
+        self.last = now()
+        if not release.ROOT_KEY:
+            return  # Report our version, but accept no remote updates in a manual build.
+        env = data.get("envelope")
+        if data == {"status":"current", "envelope":None}:
+            self.notice = self.t("Нет доступных обновлений.", "No updates available.")
+            return
+        if data.get("status") not in ("available", "paused", "revoked"):
+            raise ValueError()
+        try:
+            m = release.verify(env)
+        except release.ReleaseError as exc:
+            if str(exc) == "missing_dependency":
+                self.notice = self.t("Обновите зависимости через панель хостинга по requirements.txt.",
+                                     "Install requirements.txt in your hosting panel.")
+                return
+            raise
+        seal = hashlib.sha256(release.canonical(env)).hexdigest()
+        d = self.settings
+        if (m["sequence"] < d["sequence"] or m["generation"] < d["generation"]
+                or (m["sequence"] == d["sequence"] and d["seal"] != seal)
+                or release.semver(m["version"]) < release.semver(d.get("highest", VERSION))):
+            raise release.ReleaseError("stale")
+        blocked = (data["status"]=="revoked" or m["version"] in m["revoked"]
+                   or d.get("revoked")==m["version"])
+        self.store(sequence=m["sequence"], seal=seal, generation=m["generation"], highest=m["version"],
+                   revoked=m["version"] if blocked else "")
+        if blocked or m["paused"] or data["status"]!="available":
+            self.notice = self.t("Распространение приостановлено.", "Distribution paused.")
+            return
+        if m["version"] == VERSION:
+            self.notice = self.t("Установлена последняя версия.", "Up to date.")
+            return
+        if not release.compatible(m, VERSION):
+            self.notice = self.t("Требуется ручная установка через панель хостинга.",
+                                 "Update manually using the hosting panel.")
+            return
+        release.require_upgrade(m, current=VERSION, floor=d["sequence"], generation=d["generation"])
+        self.offer = env
+        self.notice = ""
+
+    def menu(self, announce=False, news=False):
+        t = self.t
+        rows = []
+        message = t("Обновления магазина", "Store updates") + "\n\n" + VERSION
+        if self.offer:
+            m = self.offer["manifest"]
+            version = m["version"]
+            message = t("🚀 Доступно обновление магазина", "🚀 Store update available")
+            message += "\n\n" + VERSION + " → " + version + "\n\n" + m["notes"]["en" if self.en else "ru"]
+            message += t("\n\nНастройки и данные магазина сохранятся.", "\n\nYour data and settings are kept.")
+            rows.append((t("Обновить сейчас", "Update now"), "confirm", version))
+            if not news:
+                rows.append((t("Что нового", "What's new"), "news"))
+            if announce:
+                rows.append((t("Напомнить позже", "Remind me later"), "later", version))
+        elif self.notice:
+            message += "\n" + self.notice
+        if not announce:
+            rows += [(t("Проверить обновления", "Check for updates"), "check"),
+                     (t("Настройки обновлений", "Preferences"), "settings"),
+                     (t("История обновлений", "Update history"), "history")]
+        self.send(message, rows)
+
+    def install(self, version, automatic=False):
+        if not self.authorized() or (automatic and (self.settings["mode"] != "patch" or not patch(version))):
+            return
+        if self.settings.get("attempt") == version:
+            return self.manual()
+        try:
+            self.fetch()
+            if not self.offer or self.offer["manifest"]["version"] != version:
+                return self.menu()
+            env = self.offer
+            m = env["manifest"]
+            launcher.preflight(self.home, m["size"])
+            raw = self.bot.api.updates(dict(kind="archive", sha256=m["sha256"]))
+            release.unpack(m, raw)
+            self.fetch()  # A pause, revocation or rollout change during transfer cancels activation.
+            if env != self.offer or not self.authorized():
+                return self.menu()
+            self.event(version, "installing", attempt=version)
+            self.report()
+            launcher.stage(self.home, env, raw)
+            self.bot.restarting = True
+            self.bot.stop.set()
+        except (OSError, ValueError, RemoteError, launcher.UpdateError) as exc:
+            code = getattr(exc, "code", "network" if isinstance(exc, RemoteError) else "invalid")
+            if code not in ("storage","permissions","incompatible","invalid","busy","stale","network","broken"):
+                code = "invalid"
+            manual = code in ("storage","permissions","incompatible","broken")
+            self.event(version, "manual" if manual else "error", code, attempt=version if manual else "")
+            self.report()
+            if manual:
+                return self.manual()
+            self.send(self.t("Не удалось установить обновление. Текущая версия сохранена. Откройте /update для повтора.",
+                             "Update failed. The current version was kept. Use /update to retry."))
+
+    def manual(self):
+        self.send(self.t("Обновите клиент через панель хостинга. Остановите бота. Сохраните .env и .reseller, "
+                         "замените файлы клиента из проверенного выпуска и запустите python main.py. Подробности в README.",
+                         "Use the hosting panel. Stop the bot. Keep .env and .reseller, replace the client files "
+                         "from a verified release and run python main.py. See README."))
+
+    def finish(self):
+        result = launcher.result(self.home)
+        if result and result["id"] != self.settings.get("result"):
+            status, version = result["status"], result["version"]
+            self.event(version, status, result=result["id"], attempt="" if status=="success" else version)
+            self.report()
+            if status == "manual":
+                return self.manual()
+            self.send(self.t("✅ Бот обновлён до ", "✅ Bot updated to ") + VERSION if status == "success" else
+                      self.t("Обновление отменено. Восстановлена версия ", "Update rolled back. Restored version ") + VERSION)
+
+    def check(self, manual):
+        self.fetch()
+        self.failures = 0
+        self.next = now() + delay()
+        if manual:
+            return self.menu()
+        if not self.offer:
+            return
+        v = self.offer["manifest"]["version"]
+        if self.settings.get("attempt") == v:
+            return
+        due = self.settings.get("remind", 0)
+        if self.settings.get("announced") != v or (due and now() >= due) or (
+                self.settings["mode"]=="patch" and patch(v) and self.settings.get("auto")!=v):
+            self.store(announced=v, remind=0)
+            if self.settings["mode"] == "patch" and patch(v):
+                self.store(auto=v)
+                return self.install(v, automatic=True)
+            self.menu(announce=True)
+
+    def handle(self, action, en, param):
+        if en is not None and en != self.en:
+            self.store(en=en)
+        t = self.t
+        # No trusted root means a manual release. Keep version/help usable offline
+        # and never present an installation or automatic update prompt.
+        if not release.ROOT_KEY:
+            if action == "sync":
+                return self.fetch()
+            self.send(t("Установлен клиент ", "Installed client ") + VERSION +
+                          t("\n\nОбновляйте вручную. Сверьте client.zip с SHA256SUMS, остановите бота, "
+                            "сохраните .reseller/ и .env, замените файлы и запустите python main.py.",
+                            "\n\nUpdate manually. Verify client.zip against SHA256SUMS, stop the bot, "
+                            "keep .reseller/ and .env, replace the files and run python main.py.") +
+                          "\n\nhttps://github.com/ProxySoxy/proxy-soxy-store/releases/latest")
+            return
+        if action == "intent":
+            item = self.bot.api.updates(dict(kind="intent", challenge=param))
+            action, param = item.get("action"), item.get("param")
+            if action == "install":
+                action = "confirm"
+            elif action != "mode":
+                return
+        if action == "sync":
+            return self.fetch()
+        if action in ("menu","check","news"):
+            if now()-self.last > (10 if action=="check" else 300):
+                return self.check(True)
+            return self.menu(news=action=="news")
+        if action == "confirm":
+            release.semver(param)
+            self.fetch()
+            if not self.offer or self.offer["manifest"]["version"] != param:
+                return self.menu()
+            self.send(t("Установить версию ", "Install version ") + param + "?" +
+                      t(" Бот перезапустится.", " The bot will restart."),
+                      [(t("Подтвердить обновление","Confirm update"),"install",param)])
+        elif action == "install":
+            self.install(param)
+        elif action == "later" and param == self.settings.get("announced"):
+            self.store(remind=now()+86400)
+            self.send(t("Напомню через сутки.", "I'll remind you tomorrow."))
+        elif action == "settings":
+            self.send(t("Режим обновлений", "Update preference"),
+                      [(LABELS[m][self.en],"mode",m) for m in MODES])
+        elif action == "mode" and param in MODES:
+            self.send(t("Выбрать режим «", "Switch to “")+LABELS[param][self.en]+t("»?", "”?")+
+                      (t(" Исправления PATCH будут устанавливаться автоматически с перезапуском бота.",
+                         " PATCH releases will install automatically and restart the bot.") if param=="patch" else ""),
+                      [(t("Подтвердить", "Confirm"),"save",param)])
+        elif action == "save" and param in MODES:
+            self.store(mode=param, remind=0, auto="")
+            self.next = now()+delay(first=True)
+            self.report()
+            self.send(t("Сохранено. ", "Saved. ")+LABELS[param][self.en])
+        elif action == "history":
+            events = self.settings["events"]
+            labels = {"success":("Установлено","Installed"), "rollback":("Откат","Restored"),
+                      "installing":("Установка","Installing"), "manual":("Через панель","Use panel"),
+                      "error":("Ошибка","Error")}
+            self.send("\n".join(e["version"]+" · "+labels[e["status"]][self.en] for e in events[::-1])
+                      or t("Здесь появится история обновлений.","Your update history will appear here."))
+
+    def run(self):
+        started = False
+        while not self.bot.stop.is_set():
+            if not self.bot.connected.is_set() or not self.authorized():
+                self.bot.stop.wait(1)
+                continue
+            action = ""
+            try:
+                if not self.settings:
+                    self.load()
+                if not started:
+                    started = True
+                    self.finish()
+                try:
+                    action, en, param = self.jobs.get(timeout=1)
+                except Empty:
+                    if now() >= self.next and (self.settings["mode"] != "manual" or not release.ROOT_KEY):
+                        self.check(False)
+                    continue
+                self.handle(action,en,param)
+            except Exception:
+                # The optional worker must not block polling, pre-checks or acknowledgements.
+                self.offer = None
+                self.failures += 1
+                self.next = now()+delay(failures=self.failures)
+                if action and action!="sync":
+                    try:
+                        if not self.settings:
+                            self.bot.send(self.bot.owner, "Проверьте права на каталог .reseller в панели хостинга. "
+                                          "Check .reseller permissions in your hosting panel.", [])
+                        else:
+                            self.send(self.t("Не удалось проверить версию. Повторите /update позже.",
+                                         "Could not check the version. Try /update later."))
+                    except Exception:
+                        pass
+                self.bot.stop.wait(1 if self.settings else 60)
+            finally:
+                if action == "sync":
+                    with self.lock:
+                        self.syncing = False

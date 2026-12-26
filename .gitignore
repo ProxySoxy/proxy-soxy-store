@@ -1,0 +1,23 @@
+# Release only the client source, tests and documentation.
+*
+!/.gitignore
+!/.env.example
+!/LICENSE
+!/README.md
+!/README.en.md
+!/README.ru.md
+!/requirements.txt
+!/main.py
+!/src/
+!/src/*.py
+!/tests/
+!/tests/test_*.py
+!/docs/
+!/docs/HOSTING.md
+!/docs/screens/
+!/docs/screens/catalog-ru.png
+!/docs/screens/catalog-en.png
+!/docs/screens/rotation-ru.png
+!/docs/screens/rotation-en.png
+!/docs/screens/design-ru.png
+!/docs/screens/design-en.png

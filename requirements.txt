@@ -1,0 +1,2 @@
+# Ed25519 verification. Install once through the hosting panel.
+cryptography==51.0.1
