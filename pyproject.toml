@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proxy-soxy-embed"
+version = "2.0.0"
+description = "Self-hosted proxy store API, Python SDK and embeddable checkout for existing bots and websites"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{name = "Proxy Soxy"}]
+dependencies = []
+
+[project.optional-dependencies]
+server = ["flask>=3.1.1,<4", "gunicorn>=23,<28"]
+telegram = ["aiogram>=3.13,<4"]
+
+[project.scripts]
+soxy-store = "soxy_store.__main__:main"
+
+[project.urls]
+Source = "https://github.com/ProxySoxy/proxy-soxy-store"
+
+[tool.setuptools]
+packages = ["soxy_store"]
+
+[tool.setuptools.package-data]
+soxy_store = ["static/*.css", "static/*.js", "static/*.html", "openapi.yaml"]
+
+[tool.ruff]
+line-length = 108

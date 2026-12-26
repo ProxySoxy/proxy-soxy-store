@@ -21,3 +21,25 @@
 !/docs/screens/rotation-en.png
 !/docs/screens/design-ru.png
 !/docs/screens/design-en.png
+
+# Open API, integration examples and the local storefront
+!/pyproject.toml
+!/soxy_store/
+!/soxy_store/*.py
+!/soxy_store/openapi.yaml
+!/soxy_store/static/
+!/soxy_store/static/*.html
+!/soxy_store/static/*.css
+!/soxy_store/static/*.js
+!/examples/
+!/examples/*.py
+!/examples/http.sh
+!/tests/browser_widget.py
+!/docs/*.md
+!/docs/widget.png
+!/Dockerfile
+!/.dockerignore
+!/compose.yaml
+!/ops/
+!/ops/package.py
+!/ops/verify-publication.sh

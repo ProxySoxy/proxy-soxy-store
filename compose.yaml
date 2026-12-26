@@ -1,0 +1,122 @@
+x-runtime: &runtime
+  build: .
+  user: "10001:10001"
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+  restart: unless-stopped
+  stop_grace_period: 210s
+
+x-store: &store
+  <<: *runtime
+  profiles: [store]
+  networks: [store]
+  volumes:
+    - ledger:/var/lib/soxy-store
+  environment:
+    SOXY_DATABASE: /var/lib/soxy-store/store.sqlite3
+    SOXY_API_KEY:
+    SOXY_STORE_TOKEN:
+    SOXY_PUBLIC_URL:
+    SOXY_TITLE: "${SOXY_TITLE:-Proxy Store}"
+    SOXY_ACCENT: "${SOXY_ACCENT:-}"
+    SOXY_LOGO_URL: "${SOXY_LOGO_URL:-}"
+    SOXY_COUNTRIES: "${SOXY_COUNTRIES:-}"
+    SOXY_PRICES: "${SOXY_PRICES:-}"
+    SOXY_WIDGET: "${SOXY_WIDGET:-1}"
+    SOXY_EMBED_ORIGINS: "${SOXY_EMBED_ORIGINS:-}"
+    SOXY_CHECKOUT_ORIGINS: "${SOXY_CHECKOUT_ORIGINS:-}"
+    SOXY_MARKUP_PURCHASE: "${SOXY_MARKUP_PURCHASE:-2000}"
+    SOXY_MARKUP_RENEW: "${SOXY_MARKUP_RENEW:-2000}"
+    SOXY_MARKUP_UDP: "${SOXY_MARKUP_UDP:-2000}"
+    SOXY_ORDER_LIMIT: "${SOXY_ORDER_LIMIT:-100000}"
+    SOXY_BUYER_LIMIT: "${SOXY_BUYER_LIMIT:-300000}"
+    SOXY_DAILY_LIMIT: "${SOXY_DAILY_LIMIT:-1000000}"
+
+services:
+  setup:
+    <<: *runtime
+    profiles: [setup]
+    network_mode: none
+    restart: "no"
+    stdin_open: true
+    tty: true
+    volumes:
+      - bot_state:/app/.reseller
+    command:
+      - python
+      - -c
+      - |
+        from pathlib import Path
+        from src.config import SetupError, load, locked
+
+        root = Path.cwd()
+        try:
+            with locked(root):
+                load(root, allow_missing_owner=True)
+        except SetupError as exc:
+            raise SystemExit(str(exc))
+
+  bot:
+    <<: *runtime
+    profiles: [standalone]
+    networks: [standalone]
+    volumes:
+      - bot_state:/app/.reseller
+    environment:
+      BOT_TOKEN:
+      OWNER_ID:
+      INSTALL_SOURCE: "${INSTALL_SOURCE:-self}"
+    command: ["python", "main.py"]
+
+  api:
+    <<: *store
+    command: ["soxy-store", "serve", "--host", "0.0.0.0", "--port", "8765"]
+    ports:
+      - "127.0.0.1:8765:8765"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from http.client import HTTPConnection
+          conn = HTTPConnection("127.0.0.1", 8765, timeout=3)
+          conn.request("GET", "/openapi.yaml")
+          raise SystemExit(conn.getresponse().status != 200)
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  worker:
+    <<: *store
+    command: ["soxy-store", "worker"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, sqlite3
+          db = sqlite3.connect("file:" + os.environ["SOXY_DATABASE"] + "?mode=ro", uri=True, timeout=2)
+          row = db.execute("SELECT 1 FROM worker JOIN binding USING(account) WHERE beat BETWEEN unixepoch()-30 AND unixepoch()").fetchone()
+          raise SystemExit(row is None)
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  bot_state:
+  ledger:
+
+networks:
+  standalone:
+  store:

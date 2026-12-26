@@ -1,0 +1,454 @@
+openapi: 3.1.0
+info:
+  title: Proxy Soxy Reseller API
+  version: 2.0.0
+  description: |
+    Сервер магазина принимает JSON и возвращает JSON без дополнительной обёртки.
+    Суммы указаны в копейках, время в секундах Unix. В рабочей сети используйте HTTPS.
+
+    Сервер продавца авторизует пользователя своим обычным способом и определяет
+    buyer_id. Храните ключ продавца только на сервере. В браузер и Telegram
+    передавайте временную ссылку из POST /sessions. Токен покупателя действует
+    только в его профиле. Покупатель не указывает buyer_id и не получает его в ответе.
+
+    Создание заказа фиксирует сумму и срок оплаты. Деньги принимает продавец.
+    Только его сервер вызывает settle после проверки платежа либо однократного
+    списания с баланса. Событие виджета и переход по ссылке не подтверждают платёж.
+    При неопределённом результате сверьте исходную операцию. Не списывайте повторно.
+servers:
+  - url: /v1
+security:
+  - Merchant: []
+  - Buyer: []
+paths:
+  /account:
+    get:
+      operationId: account
+      summary: Получить оптовый баланс магазина
+      description: Доступно только серверу продавца. Не передавайте этот ответ покупателю.
+      security: [{Merchant: []}]
+      responses:
+        '200':
+          description: Баланс в копейках
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [balance_minor, currency]
+                additionalProperties: false
+                properties:
+                  worker_ready: {type: boolean}
+                  balance_minor: {type: integer, minimum: 0}
+                  currency: {$ref: '#/components/schemas/Currency'}
+        default: {$ref: '#/components/responses/Error'}
+  /sessions:
+    post:
+      operationId: session
+      summary: Создать временную сессию покупателя
+      description: |
+        Для встраивания в iframe укажите точный origin родительской страницы
+        с протоколом и портом из SOXY_EMBED_ORIGINS, без пути и завершающего слеша. Для открытия
+        напрямую из бота передайте пустую строку. Ссылка действует 15 минут.
+        Не записывайте её в журналы и не отправляйте в общий чат.
+      security: [{Merchant: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [buyer_id]
+              additionalProperties: false
+              properties:
+                buyer_id: {$ref: '#/components/schemas/BuyerID'}
+                origin: {$ref: '#/components/schemas/Origin', default: ''}
+                language: {$ref: '#/components/schemas/Language', default: ru}
+      responses:
+        '200':
+          description: Адрес виджета с временным токеном в URL-фрагменте
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url, expires_at]
+                properties:
+                  url: {type: string, format: uri}
+                  expires_at: {$ref: '#/components/schemas/Time'}
+        default: {$ref: '#/components/responses/Error'}
+  /session:
+    get:
+      operationId: currentSession
+      summary: Получить настройки виджета текущего покупателя
+      security: [{Buyer: []}]
+      responses:
+        '200':
+          description: Действующая сессия
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [title, origin, language, expires_at]
+                properties:
+                  title: {type: string}
+                  logo_url: {type: string, description: "Optional same-origin HTTPS image URL or empty"}
+                  accent: {type: string, pattern: '^(#[A-Fa-f0-9]{6})?$'}
+                  origin: {$ref: '#/components/schemas/Origin'}
+                  language: {$ref: '#/components/schemas/Language'}
+                  expires_at: {$ref: '#/components/schemas/Time'}
+        default: {$ref: '#/components/responses/Error'}
+  /catalog:
+    get:
+      operationId: catalog
+      summary: Получить доступные страны, сроки и розничные цены
+      description: Базовая цена указана за один прокси. Итог с UDP возвращает заказ.
+      responses:
+        '200':
+          description: Каталог магазина
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, currency]
+                properties:
+                  currency: {$ref: '#/components/schemas/Currency'}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [country, days, max_count, udp, price_minor]
+                      properties:
+                        country: {$ref: '#/components/schemas/Country'}
+                        days: {$ref: '#/components/schemas/Days'}
+                        max_count: {type: integer, minimum: 1}
+                        udp: {type: boolean, description: Доступно подключение UDP}
+                        price_minor: {$ref: '#/components/schemas/Amount'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders:
+    get:
+      operationId: orders
+      summary: Найти заказы по покупателю и состоянию
+      description: |
+        Сервер продавца может запросить все заказы или выбрать покупателя.
+        Сессия покупателя видит только его заказы. Сначала идут новые заказы.
+        Для следующей страницы передайте next как after с теми же фильтрами.
+      parameters:
+        - in: query
+          name: buyer_id
+          description: Необязательный фильтр для продавца. Запрещён для сессии покупателя.
+          schema: {$ref: '#/components/schemas/BuyerID'}
+        - in: query
+          name: state
+          schema: {$ref: '#/components/schemas/State'}
+        - in: query
+          name: after
+          schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
+      responses:
+        '200':
+          description: До 50 заказов. Значение next равно null на последней странице.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items: {$ref: '#/components/schemas/Order'}
+                  next: {type: [integer, 'null'], minimum: 1}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createOrder
+      summary: Рассчитать и создать заказ на покупку, продление или UDP
+      description: |
+        Для сервера продавца поле buyer_id обязательно. В сессии виджета оно
+        запрещено. Сохраните ключ идемпотентности до запроса. Для того же намерения
+        повторите исходное тело и ключ. Изменённый состав с тем же ключом вернёт 409.
+        Заказ в awaiting_payment ещё не оплачен. Проверяйте expires_at до списания.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Уникальный ключ заказа в рамках покупателя. Рекомендуется UUID.
+          schema: {type: string, pattern: '^[a-zA-Z0-9._-]{8,128}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - title: Заказ с сервера продавца
+                  type: object
+                  allOf:
+                    - {$ref: '#/components/schemas/SelectionFields'}
+                  required: [buyer_id]
+                  properties:
+                    buyer_id: {$ref: '#/components/schemas/BuyerID'}
+                  unevaluatedProperties: false
+                - {$ref: '#/components/schemas/Selection'}
+      responses:
+        '200': {$ref: '#/components/responses/Order'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders/{id}:
+    parameters: [{$ref: '#/components/parameters/OrderID'}]
+    get:
+      operationId: order
+      summary: Проверить состояние и сумму заказа
+      parameters: [{$ref: '#/components/parameters/Buyer'}]
+      responses:
+        '200': {$ref: '#/components/responses/Order'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders/{id}/checkout:
+    parameters: [{$ref: '#/components/parameters/OrderID'}]
+    post:
+      operationId: checkout
+      summary: Привязать защищённую страницу оплаты к неоплаченному заказу
+      description: |
+        Сначала создайте счёт в кассе продавца на сумму заказа. Укажите HTTPS-ссылку на кассу
+        с адресом из SOXY_CHECKOUT_ORIGINS. Не открывайте второй способ списания для того же заказа.
+      security: [{Merchant: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [buyer_id, checkout_url]
+              properties:
+                buyer_id: {$ref: '#/components/schemas/BuyerID'}
+                checkout_url: {type: string, format: uri, pattern: '^https://', maxLength: 2048}
+      responses:
+        '200': {$ref: '#/components/responses/MerchantOrder'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders/{id}/settle:
+    parameters: [{$ref: '#/components/parameters/OrderID'}]
+    post:
+      operationId: settle
+      summary: Зарегистрировать подтверждённую оплату
+      description: |
+        Сверьте получателя, покупателя, заказ, статус операции, сумму и валюту
+        по собственной проводке или ответу кассы. Сохраните reference до отправки.
+        Используйте один reference для всех повторов одной проводки. Повтор с
+        другой суммой или другим заказом вызовет конфликт. Поздний платёж требует
+        сверки и не запускает автоматическую закупку. Статус processing означает,
+        что обработка продолжается. Выдачу подтверждает только issued.
+      security: [{Merchant: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [buyer_id, reference, amount_minor, currency]
+              properties:
+                buyer_id: {$ref: '#/components/schemas/BuyerID'}
+                reference:
+                  type: string
+                  pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,191}$'
+                  description: Уникальный в магазине постоянный идентификатор проводки продавца
+                amount_minor: {$ref: '#/components/schemas/Amount'}
+                currency: {$ref: '#/components/schemas/Currency'}
+      responses:
+        '200': {$ref: '#/components/responses/MerchantOrder'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders/{id}/cancel:
+    parameters: [{$ref: '#/components/parameters/OrderID'}]
+    post:
+      operationId: cancel
+      summary: Отменить неоплаченный заказ
+      description: Сначала убедитесь, что в системе продавца нет незавершённого списания. Этот вызов не возвращает деньги.
+      security: [{Merchant: []}]
+      requestBody: {$ref: '#/components/requestBodies/Buyer'}
+      responses:
+        '200': {$ref: '#/components/responses/MerchantOrder'}
+        default: {$ref: '#/components/responses/Error'}
+  /orders/{id}/recover:
+    parameters: [{$ref: '#/components/parameters/OrderID'}]
+    post:
+      operationId: recover
+      summary: Сверить ранее оплаченную операцию
+      description: Продолжает обработку того же заказа в processing. Повторное списание с покупателя не требуется.
+      security: [{Merchant: []}]
+      requestBody: {$ref: '#/components/requestBodies/Buyer'}
+      responses:
+        '200': {$ref: '#/components/responses/MerchantOrder'}
+        default: {$ref: '#/components/responses/Error'}
+  /proxies:
+    get:
+      operationId: proxies
+      summary: Получить действующие прокси покупателя
+      description: Реквизиты доступа конфиденциальны. Не журналируйте ответ и не сохраняйте его в общем кеше.
+      parameters: [{$ref: '#/components/parameters/Buyer'}]
+      responses:
+        '200':
+          description: Прокси с активным доступом
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, country, expires_at, udp_until, http, socks5]
+                      properties:
+                        id: {$ref: '#/components/schemas/ID'}
+                        country: {$ref: '#/components/schemas/Country'}
+                        expires_at: {$ref: '#/components/schemas/Time'}
+                        udp_until: {type: [integer, 'null'], minimum: 1}
+                        http: {type: string, format: password}
+                        socks5: {type: string, format: password}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    Merchant:
+      type: http
+      scheme: bearer
+      description: Постоянный секрет сервера продавца. Запрещено встраивать в браузер, виджет и сообщения бота.
+    Buyer:
+      type: http
+      scheme: bearer
+      description: Временный токен из фрагмента ссылки виджета. Разрешены каталог, собственные заказы, доступы и чтение своей сессии.
+  parameters:
+    OrderID:
+      in: path
+      name: id
+      required: true
+      schema: {$ref: '#/components/schemas/ID'}
+    Buyer:
+      in: query
+      name: buyer_id
+      description: Обязателен для сервера продавца. Запрещён для покупателя, которого определяет токен сессии.
+      schema: {$ref: '#/components/schemas/BuyerID'}
+  requestBodies:
+    Buyer:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [buyer_id]
+            properties:
+              buyer_id: {$ref: '#/components/schemas/BuyerID'}
+  responses:
+    Order:
+      description: Текущее состояние заказа. Поле buyer_id доступно только продавцу.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Order'}
+    MerchantOrder:
+      description: Текущее состояние заказа с идентификатором покупателя
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/MerchantOrder'}
+    Error:
+      description: |
+        400 — параметры не прошли проверку. 401 — недействительный ключ или истекла сессия.
+        403 — недостаточно прав. 404 — ресурс не найден. 409 — конфликт состояния,
+        лимита, ключа идемпотентности или платежа. 429 — временное ограничение частоты.
+        При 5xx и потере ответа результат записи неизвестен. Сверьте исходную операцию.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+  schemas:
+    ID:
+      type: string
+      pattern: '^[a-f0-9]{32}$'
+    BuyerID:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$'
+      description: Стабильный идентификатор авторизованного клиента в системе продавца
+    Amount: {type: integer, minimum: 1, maximum: 100000000000, description: Сумма в копейках}
+    Currency: {type: string, const: RUB}
+    Time: {type: integer, minimum: 1, description: Время Unix в секундах}
+    Language: {type: string, enum: [ru, en]}
+    Origin:
+      type: string
+      description: Пустая строка либо точный origin родительского сайта без пути
+    Country: {type: string, pattern: '^[A-Z]{2}$'}
+    Days: {type: integer, minimum: 1, maximum: 3660}
+    IDs:
+      type: array
+      minItems: 1
+      maxItems: 100
+      uniqueItems: true
+      items: {$ref: '#/components/schemas/ID'}
+    SelectionFields:
+      oneOf:
+        - type: object
+          required: [kind, country, days, count]
+          properties:
+            kind: {type: string, const: purchase}
+            country: {$ref: '#/components/schemas/Country'}
+            days: {$ref: '#/components/schemas/Days'}
+            count: {type: integer, minimum: 1, maximum: 100}
+            udp: {type: boolean, default: false}
+        - type: object
+          required: [kind, days, proxy_ids]
+          properties:
+            kind: {type: string, const: renew}
+            days: {$ref: '#/components/schemas/Days'}
+            proxy_ids: {$ref: '#/components/schemas/IDs'}
+        - type: object
+          required: [kind, proxy_ids]
+          properties:
+            kind: {type: string, const: udp}
+            proxy_ids: {$ref: '#/components/schemas/IDs'}
+            udp_mode: {type: string, enum: [connect, extend], default: connect}
+    Selection:
+      type: object
+      allOf: [{$ref: '#/components/schemas/SelectionFields'}]
+      unevaluatedProperties: false
+    State:
+      type: string
+      enum: [awaiting_payment, processing, issued, review, declined, expired, cancelled]
+      description: |
+        awaiting_payment — ожидается оплата. processing — оплата зарегистрирована,
+        заказ в работе. issued — услуга выдана. review — требуется сверка.
+        declined — отказ в выдаче. expired — срок оплаты истёк. cancelled — отмена.
+        Отказ и отмена не подтверждают возврат денег через кассу продавца.
+    OrderFields:
+      type: object
+      required: [id, selection, amount_minor, currency, state, created_at, expires_at, proxy_ids, checkout_url, payment_recorded]
+      properties:
+        id: {$ref: '#/components/schemas/ID'}
+        selection: {$ref: '#/components/schemas/Selection'}
+        amount_minor: {$ref: '#/components/schemas/Amount'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        state: {$ref: '#/components/schemas/State'}
+        created_at: {$ref: '#/components/schemas/Time'}
+        expires_at: {$ref: '#/components/schemas/Time'}
+        proxy_ids:
+          type: array
+          items: {$ref: '#/components/schemas/ID'}
+        checkout_url: {type: [string, 'null'], format: uri}
+        payment_recorded: {type: boolean}
+    MerchantOrder:
+      type: object
+      allOf: [{$ref: '#/components/schemas/OrderFields'}]
+      required: [buyer_id]
+      properties:
+        buyer_id: {$ref: '#/components/schemas/BuyerID'}
+        issue: {type: [string, 'null']}
+        operation_id: {type: [string, 'null']}
+        wholesale_minor: {$ref: '#/components/schemas/Amount'}
+      unevaluatedProperties: false
+    BuyerOrder:
+      type: object
+      allOf: [{$ref: '#/components/schemas/OrderFields'}]
+      unevaluatedProperties: false
+    Order:
+      oneOf:
+        - {$ref: '#/components/schemas/MerchantOrder'}
+        - {$ref: '#/components/schemas/BuyerOrder'}
