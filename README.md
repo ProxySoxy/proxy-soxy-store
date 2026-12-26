@@ -35,14 +35,14 @@ If a plan costs you ₽100 and you set a 20% markup, the retail price is ₽120.
 
 Create a dedicated bot with `/newbot` in [@BotFather](https://t.me/BotFather). Keep its token private. Use a regular user on a Linux server with Python 3.12, venv, pip, curl and sha256sum. You need a private writable directory and outbound HTTPS. No incoming port is required.
 
-The following commands install [v1.0.1](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v1.0.1) in a new directory. Stop if the checksum fails.
+The following commands install [v1.0.2](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v1.0.2) in a new directory. Stop if the checksum fails.
 
 ```sh
 set -eu
 umask 077
 mkdir proxy-soxy-store
 cd proxy-soxy-store
-base=https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.1
+base=https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.2
 curl -fLsS "$base/client.zip" -o client.zip
 curl -fLsS "$base/SHA256SUMS" -o SHA256SUMS
 sha256sum -c SHA256SUMS
@@ -89,7 +89,7 @@ Run one instance per bot. Use a process manager or a panel to restart the client
 
 ## Client updates
 
-Version 1.0.1 uses manual updates. Send `/update` as the verified owner to see your version and get the [latest release](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest). This build cannot install code automatically.
+Version 1.0.2 uses manual updates. Send `/update` as the verified owner to see your version and get the [latest release](https://github.com/ProxySoxy/proxy-soxy-store/releases/latest). This build cannot install code automatically.
 
 1. Download `client.zip` and `SHA256SUMS` from the same release. Verify them in a separate directory and keep the previous installer.
 2. Stop the old process. Back up `.reseller/`, `.env` if present and your hosting settings to encrypted storage. Keep the newest state intact when replacing the code. Install the new dependencies and start a single copy.
@@ -121,6 +121,6 @@ Only if the host cannot display a private activation file, send `/id` to your ow
 
 Adapt messages, menus and deployment under the [MIT license](LICENSE). The client uses Telegram long polling. Proxy Soxy runs the dashboard, catalog, checkout and fulfillment. The package does not include a standalone server or a general-purpose API for a different website or bot.
 
-For a source installation, clone the [public repository](https://github.com/ProxySoxy/proxy-soxy-store) at tag `v1.0.1`, enter its root and follow Quick start from the virtual environment step. Run `python -m unittest discover -s tests -v` in the source tree. Contributions are welcome via pull request with offline tests and a short description. Keep credentials, private state and customer data out of issues and commits.
+For a source installation, clone the [public repository](https://github.com/ProxySoxy/proxy-soxy-store) at tag `v1.0.2`, enter its root and follow Quick start from the virtual environment step. Run `python -m unittest discover -s tests -v` in the source tree. Contributions are welcome via pull request with offline tests and a short description. Keep credentials, private state and customer data out of issues and commits.
 
 [Hosting integration](docs/HOSTING.md) · [Proxy Soxy](https://t.me/ProxySoxyBot) · [Community](https://t.me/ProxySoxyAPI) · [MIT license](LICENSE)

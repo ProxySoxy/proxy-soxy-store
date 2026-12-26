@@ -9,9 +9,9 @@ Use one public distribution for all hosts. A template needs just one secret fiel
 | Resource | URL |
 | --- | --- |
 | Source | https://github.com/ProxySoxy/proxy-soxy-store |
-| Current stable release for this guide | [v1.0.1](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v1.0.1) |
-| Pinned installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.1/client.zip |
-| Pinned checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.1/SHA256SUMS |
+| Current stable release for this guide | [v1.0.2](https://github.com/ProxySoxy/proxy-soxy-store/releases/tag/v1.0.2) |
+| Pinned installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.2/client.zip |
+| Pinned checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/download/v1.0.2/SHA256SUMS |
 | Latest stable installer | https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/client.zip |
 | Latest checksum | https://github.com/ProxySoxy/proxy-soxy-store/releases/latest/download/SHA256SUMS |
 
@@ -68,7 +68,7 @@ Save as `/etc/systemd/system/proxy-soxy-store.service`. Stop any interactive cop
 
 ### Upgrades and recovery
 
-Version 1.0.1 uses manual updates through the host. A child Python process is not required for normal operation. A verified owner can check the version using `/update`. Do not enable automatic replacement from a moving Git branch.
+Version 1.0.2 uses manual updates through the host. A child Python process is not required for normal operation. A verified owner can check the version using `/update`. Do not enable automatic replacement from a moving Git branch.
 
 1. Stage a verified client and dependencies separately. Retain the previous code and dependencies.
 2. Stop the old instance, make an encrypted backup of `.reseller/`, `.env` and hosting settings. Retain the same token, user and source. Transfer the private directory including hidden files and permissions if moving hosts.
@@ -77,7 +77,7 @@ Version 1.0.1 uses manual updates through the host. A child Python process is no
 
 ## Установка в панели
 
-Задайте в шаблоне одно обязательное закрытое поле `BOT_TOKEN`. Одинаковый архив подходит для самостоятельной установки и для панели. Ссылки на закреплённый выпуск `v1.0.1` и последнюю версию есть в [таблице загрузок](#hosting-panel-setup).
+Задайте в шаблоне одно обязательное закрытое поле `BOT_TOKEN`. Одинаковый архив подходит для самостоятельной установки и для панели. Ссылки на закреплённый выпуск `v1.0.2` и последнюю версию есть в [таблице загрузок](#hosting-panel-setup).
 
 1. Скачайте `client.zip` и `SHA256SUMS` из одного выпуска. Следуйте перенаправлениям GitHub, но сохраняйте только постоянные ссылки. Выполните `sha256sum -c SHA256SUMS`. Если сумма не совпала, остановитесь. При смене версии скачайте оба файла с одного закреплённого тега.
 2. Распакуйте архив в пустой приватный каталог. В корне находятся `main.py`, `requirements.txt`, `src/`, `docs/`, инструкции, лицензия и `.env.example`. Используйте этот каталог как рабочий. На Python 3.12 в отдельном виртуальном окружении установите зависимости командой `python -m pip install -r requirements.txt`. Запустите `python main.py` от обычного пользователя.
@@ -88,6 +88,6 @@ Version 1.0.1 uses manual updates through the host. A child Python process is no
 7. За 10 минут владелец должен открыть ссылку и нажать «Старт → Подтвердить владение». После перезапуска до подтверждения появится новая ссылка. После привязки клиент использует сохранённого владельца. Передачу токена владелец подтверждает отдельно. Покажите ему [актуальную инструкцию по подключению](https://github.com/ProxySoxy/proxy-soxy-store/blob/main/README.ru.md#подключение-магазина). В кабинете своего бота владелец нажимает **Настройки → Подключить Proxy Soxy**. В разделе [«Мои магазины» в @ProxySoxyBot](https://t.me/ProxySoxyBot/proxies?startapp=stores) он разрешает просмотр и закупки, задаёт лимиты и подтверждает закупки. Для рублёвых оплат нужна отдельная галочка. Затем владелец подтверждает закупки в кабинете магазина.
 8. Для постоянной работы используйте [пример systemd](#keeping-one-copy-online) или аналог в панели. Перед заменой файлов отправьте `SIGTERM` и дождитесь завершения процесса. При ошибке настроек с кодом 2 проверьте параметры до следующего запуска.
 
-Выпуск 1.0.1 обновляется вручную. Владелец проверяет версию командой `/update`. Для обычной работы дочерний Python-процесс не нужен. Подготовьте новый архив и зависимости отдельно. Остановите клиент и сохраните зашифрованную резервную копию `.reseller/`, `.env` и настроек хостинга. Смените код, сохранив актуальные данные, права и переменные. Запустите одну копию. Проверьте владельца, витрину и прежние заказы. Если существующий магазин предлагает назначить владельца, остановите клиент и проверьте подключение диска.
+Выпуск 1.0.2 обновляется вручную. Владелец проверяет версию командой `/update`. Для обычной работы дочерний Python-процесс не нужен. Подготовьте новый архив и зависимости отдельно. Остановите клиент и сохраните зашифрованную резервную копию `.reseller/`, `.env` и настроек хостинга. Смените код, сохранив актуальные данные, права и переменные. Запустите одну копию. Проверьте владельца, витрину и прежние заказы. Если существующий магазин предлагает назначить владельца, остановите клиент и проверьте подключение диска.
 
 Для отката верните прежний код и зависимости с актуальным состоянием. Не заменяйте новые отметки обработки событий старыми. Восстанавливайте приватную копию данных только при их фактической потере. Заказы и выдачи хранятся на платформе.
