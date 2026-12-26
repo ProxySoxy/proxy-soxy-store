@@ -1,0 +1,24 @@
+name: Store release
+on:
+  push:
+    branches: [codex/signed-updates-220]
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  verify-channel:
+    if: github.repository_id == '1511984261' && github.ref == 'refs/heads/codex/signed-updates-220'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    timeout-minutes: 8
+    steps:
+      - name: Check keyless signing and the public workflow identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv verify
+          verify/bin/python -m pip install --disable-pip-version-check sigstore==4.6.0
+          printf 'ProxySoxy/proxy-soxy-store channel check %s\n' "$GITHUB_SHA" > proof.txt
+          verify/bin/python -m sigstore sign proof.txt
+          verify/bin/python -m sigstore verify identity --offline --cert-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" --cert-oidc-issuer https://token.actions.githubusercontent.com proof.txt
