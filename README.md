@@ -119,7 +119,9 @@ Only if the host cannot display a private activation file, send `/id` to your ow
 
 ## Developers and hosting providers
 
-Adapt messages, menus and deployment under the [MIT license](LICENSE). The client uses Telegram long polling. Proxy Soxy runs the dashboard, catalog, checkout and fulfillment. The package does not include a standalone server or a general-purpose API for a different website or bot.
+Adapt messages, menus and deployment under the [MIT license](LICENSE). The client uses Telegram long polling. Proxy Soxy runs the dashboard, catalog, checkout and fulfillment.
+
+**Already running a bot or website?** Integrate [Proxy Soxy Embed](https://github.com/ProxySoxy/proxy-soxy-embed). This separate project provides a widget, open REST API, Python SDK and examples for your checkout and customer balances. Host the service on your server and use a standard Proxy Soxy key with a RUB account for static proxies, renewals and UDP.
 
 For a source installation, clone the [public repository](https://github.com/ProxySoxy/proxy-soxy-store) at tag `v1.0.2`, enter its root and follow Quick start from the virtual environment step. Run `python -m unittest discover -s tests -v` in the source tree. Contributions are welcome via pull request with offline tests and a short description. Keep credentials, private state and customer data out of issues and commits.
 
